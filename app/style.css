@@ -138,3 +138,12 @@ code{font:13px var(--f-mono);background:var(--code);padding:1px 5px;border-radiu
 .free-tip,.free-week{display:grid;gap:4px;padding:12px 14px;border-radius:12px;background:var(--accent-soft)}
 .free-week{background:var(--code)}
 .free-mini{padding:10px 14px;color:var(--muted)}
+/* Einzelne Übung nicht gemacht */
+.idose{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.iskip{flex:0 0 auto;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--muted);font:600 11px var(--f-body);cursor:pointer;padding:0;line-height:1}
+.iskip[aria-pressed="true"]{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
+.item .iskipbox{display:none}
+.item.iskipped>:not(.ihead):not(.iskipbox){display:none}
+.item.iskipped .iskipbox{display:flex;gap:8px;align-items:center;color:var(--bad)}
+.item.iskipped .iskipbox input{flex:1}
+.item.iskipped .iname{text-decoration:line-through;opacity:.7}

@@ -216,7 +216,9 @@ async function dayForm(me, unit, onSaved) {
     b.items.forEach((e, ii) => {
       const key = `${e.lineId}|${e.name}|`;
       const old = prev.get(key);
-      html += `<div class="item"><div class="ihead"><span class="iname">${e.replaced ? `<span class="tag">statt ${esc(e.replaced)}</span>` : ""}${esc(e.name)}</span><span class="idose">${esc(e.dose)}</span></div>`;
+      const sk1 = old?.actual?.skip;
+      html += `<div class="item${sk1 ? " iskipped" : ""}" data-ikey="${esc(key)}"><div class="ihead"><span class="iname">${e.replaced ? `<span class="tag">statt ${esc(e.replaced)}</span>` : ""}${esc(e.name)}</span><span class="idose">${esc(e.dose)}<button type="button" class="iskip" aria-pressed="${!!sk1}" title="Übung nicht gemacht" aria-label="${esc(e.name)} nicht gemacht">✕</button></span></div>
+        <div class="iskipbox"><span class="small">nicht gemacht</span><input data-iskipnote="${esc(key)}" placeholder="Warum? (Kommentar)" value="${esc(sk1 ? old?.actual?.note || "" : "")}"></div>`;
       if (e.detail || e.note) html += `<div class="idetail">${esc([e.detail, e.note].filter(Boolean).join(" · "))}</div>`;
       if (e.pauses) html += `<div class="idetail pause">Pause: ${esc(e.pauses)}</div>`;
       if (b.doku === "je Übung" && !e.test) {
@@ -283,6 +285,9 @@ async function dayForm(me, unit, onSaved) {
   $d.querySelectorAll("[data-addrow]").forEach((b) => (b.onclick = () => { addRow(b.parentElement).querySelector("input").focus(); }));
   // Block nicht gemacht: Block einklappen, Grund und Kurz-Kommentar anbieten
   const setSkip = (sec, on) => { sec.classList.toggle("skipped", on); sec.querySelector(".skipbtn").setAttribute("aria-pressed", String(on)); };
+  // Einzelne Übung nicht gemacht
+  const setISkip = (it, on) => { it.classList.toggle("iskipped", on); it.querySelector(".iskip").setAttribute("aria-pressed", String(on)); };
+  $d.querySelectorAll(".item[data-ikey]").forEach((it) => (it.querySelector(".iskip").onclick = () => { const on = !it.classList.contains("iskipped"); setISkip(it, on); if (on) it.querySelector("[data-iskipnote]").focus(); changed(); }));
   $d.querySelectorAll("section[data-skipkey]").forEach((sec) => (sec.querySelector(".skipbtn").onclick = () => { setSkip(sec, !sec.classList.contains("skipped")); changed(); }));
 
   // Zustand erfassen (für Entwurf und Speichern)
@@ -298,6 +303,8 @@ async function dayForm(me, unit, onSaved) {
     note: document.getElementById("note").value,
     skip: Object.fromEntries([...$d.querySelectorAll("section[data-skipkey]")].map((x) => [x.dataset.skipkey, x.classList.contains("skipped")])),
     skipnote: Object.fromEntries([...$d.querySelectorAll("[data-skipnote]")].map((i) => [i.dataset.skipnote, i.value])),
+    iskip: Object.fromEntries([...$d.querySelectorAll(".item[data-ikey]")].map((x) => [x.dataset.ikey, x.classList.contains("iskipped")])),
+    iskipnote: Object.fromEntries([...$d.querySelectorAll("[data-iskipnote]")].map((i) => [i.dataset.iskipnote, i.value])),
     skiplines: [...$d.querySelectorAll("section.skipped[data-lines]")].flatMap((x) => x.dataset.lines.split(",").map(Number)),
   });
   const restore = (d) => {
@@ -313,6 +320,8 @@ async function dayForm(me, unit, onSaved) {
     if (typeof d.note === "string") document.getElementById("note").value = d.note;
     $d.querySelectorAll("section[data-skipkey]").forEach((sec) => { if (sec.dataset.skipkey in (d.skip || {})) setSkip(sec, d.skip[sec.dataset.skipkey]); });
     $d.querySelectorAll("[data-skipnote]").forEach((i) => { if (i.dataset.skipnote in (d.skipnote || {})) i.value = d.skipnote[i.dataset.skipnote]; });
+    $d.querySelectorAll(".item[data-ikey]").forEach((it) => { if (it.dataset.ikey in (d.iskip || {})) setISkip(it, d.iskip[it.dataset.ikey]); });
+    $d.querySelectorAll("[data-iskipnote]").forEach((i) => { if (i.dataset.iskipnote in (d.iskipnote || {})) i.value = d.iskipnote[i.dataset.iskipnote]; });
     absentView();
   };
   try {
@@ -359,11 +368,13 @@ async function dayForm(me, unit, onSaved) {
       // Übersprungene Blöcke: Einzelangaben verwerfen, nur Vermerk mit Grund speichern
       const skipLines = new Set(snap.skiplines || []);
       for (const [k, it] of items) if (skipLines.has(it.plan_line_id)) items.delete(k);
+      // Übersprungene Übungen: Einzelangaben verwerfen, nur Vermerk mit Kommentar
+      for (const [k, on] of Object.entries(snap.iskip || {})) if (on) { const it = get(k); it.actual = { name: it.actual.name, skip: true, note: (snap.iskipnote?.[k] || "").trim() || null }; it.rating = null; it.chips = []; }
       for (const [k, on] of Object.entries(snap.skip || {})) if (on) Object.assign(get(k).actual, { skip: true, reason: (snap.chips["s:" + k] || [])[0] || null, note: (snap.skipnote?.[k] || "").trim() || null });
       await sb.from("diary_items").delete().eq("diary_id", saved.id);
       if (absence) items.clear();
       if (items.size) { const { error: e2 } = await sb.from("diary_items").insert([...items.values()]); if (e2) throw e2; }
-      const testRows = [...$d.querySelectorAll("[data-test]")].filter((i) => i.value.trim() && !i.closest?.("section.skipped")).map((i) => ({ athlete_id: me.id, date: unit.date, test_type: "1RM",
+      const testRows = [...$d.querySelectorAll("[data-test]")].filter((i) => i.value.trim() && !i.closest?.("section.skipped") && !i.closest?.(".item.iskipped")).map((i) => ({ athlete_id: me.id, date: unit.date, test_type: "1RM",
         exercise_name: i.dataset.test, value: Number(i.value.replace(",", ".")), unit: "kg", context: "Test", created_by: me.id }));
       if (testRows.length && !absence) { const { error: et } = await sb.from("tests").upsert(testRows, { onConflict: "athlete_id,date,test_type,exercise_name" }); if (et) throw et; }
       try { const d = JSON.parse(localStorage.getItem(dkey) || "null"); if (d && d.ts <= snap.ts) localStorage.removeItem(dkey); } catch {}
@@ -798,6 +809,7 @@ async function diaryPane(me) {
       if (skI?.skip) return `<div class="blk"><h3>${esc(b.block)}<span class="pill bad">✕ nicht gemacht${skI.reason ? " · " + esc(skI.reason) : ""}</span></h3>${skI.note ? `<div class="item idetail">„${esc(skI.note)}“</div>` : ""}</div>`;
       return `<div class="blk"><h3>${esc(b.block)}${setI?.rating != null ? dot(setI.rating, rsc) : ""}${doneI?.done ? '<span class="pill ok">✓ erledigt</span>' : ""}</h3>${b.items.map((x) => {
         const i = di.get(`${x.lineId}|${x.name}`); const a = i?.actual || {};
+        if (a.skip) return `<div class="item"><div class="ihead"><span class="iname" style="text-decoration:line-through;opacity:.7">${esc(x.name)}</span><span class="pill bad">✕ nicht gemacht</span></div>${a.note ? `<div class="idetail">„${esc(a.note)}“</div>` : ""}</div>`;
         const ist = [a.ist && a.ist !== x.dose.split(" · ")[0] ? `Ist ${a.ist}` : "", a.kg != null ? `${String(a.kg).replace(".", ",")} kg` : "", a.done === true ? "✓" : a.done === false ? "nicht erledigt" : "",
           (a.wuerfe || []).map((w) => { const c = w.count ?? throwCount(w.n); return `${w.form || "Würfe"}${w.geraet ? " (" + w.geraet + ")" : ""}: ${w.n}${c != null && String(c) !== String(w.n).trim() ? " = " + c : ""}`; }).join(" · "), (i?.chips || []).join(", ")].filter(Boolean).join(" · ");
         return `<div class="item"><div class="ihead"><span class="iname">${x.replaced ? `<span class="tag">statt ${esc(x.replaced)}</span>` : ""}${esc(x.name)}</span><span class="idose">${esc(x.dose)}</span></div>${ist || i?.rating != null ? `<div class="idetail">${i?.rating != null ? dot(i.rating, rsc) + " " : ""}${esc(ist)}</div>` : ""}</div>`;
