@@ -59,6 +59,15 @@ if (P) {
 // 2c · Wurfanzahl "3x10" → 30
 if (P) { const t = P.throwCount; [["10", 10], ["3x10", 30], ["3 × 10", 30], ["2x8 + 5", 21], ["abc", null], ["", null]].every(([a, b]) => t(a) === b) ? ok("Wurfanzahl 3x10 wird als 30 gezählt") : fail("Wurfanzahl falsch gezählt"); }
 
+// 2d · Eigener Block für eine Athletin: [Maja] … und [ohne Maja] … mit gleicher Position
+if (P) {
+  const c = P.makeCatalog(JSON.parse(fs.readFileSync(path.join(root, "data/uebungskatalog.json"), "utf8")));
+  const r = P.parseDay([{ block: "Kraft Langhantel", lines: ["1) [ohne Maja] 4x10x75%: Reißen", "1) [Maja] 3x8x60%: Bankdrücken"], cell: "F9" }], c, ["Alena", "Maja"]);
+  const m = P.planFor("Maja", r.items), a = P.planFor("Alena", r.items);
+  !r.problems.some((p) => p.level === "Fehler") && m.length === 1 && m[0].name === "Bankdrücken" && a.length === 1 && a[0].name === "Reißen"
+    ? ok("[ohne Name] und eigener Block mit gleicher Position") : fail("[ohne Name]: " + JSON.stringify({ p: r.problems, m: m.map((x) => x.name), a: a.map((x) => x.name) }));
+}
+
 // 3 · App-Start
 const els = {};
 const mk = (id) => ({ id, innerHTML: "", textContent: "", hidden: false, value: "", scrollLeft: 0, scrollWidth: 0, querySelectorAll: () => [], querySelector: () => mk(),

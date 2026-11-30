@@ -135,13 +135,14 @@ function parseItem(t, cat) {
  */
 export function parseLine(line, cat) {
   let l = String(line).trim();
-  const r = { raw: line, pos: null, slot: null, only: null, note: null, blockOverride: null, warnings: [] };
+  const r = { raw: line, pos: null, slot: null, only: null, except: null, note: null, blockOverride: null, warnings: [] };
   let m;
   if ((m = l.match(/^(\d{1,2})\)\s*(.*)$/))) { r.pos = +m[1]; l = m[2]; }
   if ((m = l.match(/^E([12]):\s*(.*)$/))) { r.slot = +m[1]; l = m[2]; }
   if (l.includes("»")) { const i = l.indexOf("»"); r.note = l.slice(i + 1).trim(); l = l.slice(0, i).trim(); }
   if ((m = l.match(/^\{([^}]+)\}\s*(.+)$/))) { r.blockOverride = m[1].trim(); l = m[2]; }
-  if ((m = l.match(/^\[([^\]]+)\]\s*(.+)$/))) { r.only = names(m[1]); l = m[2]; }
+  if ((m = l.match(/^\[\s*(?:ohne|außer|nicht)\s+([^\]]+)\]\s*(.+)$/i))) { r.except = names(m[1]); l = m[2]; } // alle außer
+  else if ((m = l.match(/^\[([^\]]+)\]\s*(.+)$/))) { r.only = names(m[1]); l = m[2]; }
 
   // Maximalkrafttest
   if ((m = l.match(/^1\s?RM:\s*(.+)$/i))) {
@@ -229,7 +230,7 @@ export function unknownExercises(p) {
 
 /** Alle Athletinnen-Namen, die in einer Zeile vorkommen */
 export function namesIn(p) {
-  const s = new Set(p.only || []);
+  const s = new Set([...(p.only || []), ...(p.except || [])]);
   if (p.items) p.items.forEach((i) => i.alt && i.alt.who.forEach((n) => s.add(n)));
   if (p.groups) p.groups.forEach((g) => g.who.forEach((n) => s.add(n)));
   return [...s];
@@ -256,11 +257,18 @@ export function parseDay(cells, cat, athletes = []) {
   const numbered = items.filter((i) => i.pos != null);
   if (numbered.length && numbered.length < items.length)
     problems.push({ level: "Fehler", text: `Nur ${numbered.length} von ${items.length} Zeilen haben eine Position – entweder alle nummerieren oder keine` });
+  // Gleiche Position ist erlaubt, wenn die Zeilen für verschiedene Personen gelten ([Maja] … und [ohne Maja] …)
+  const overlap = (a, b) => {
+    if (a.only && b.only) return a.only.some((n) => b.only.includes(n));
+    if (a.only && b.except) return a.only.some((n) => !b.except.includes(n));
+    if (a.except && b.only) return b.only.some((n) => !a.except.includes(n));
+    return true;
+  };
   const seen = new Map();
   for (const i of numbered) {
-    const key = `${i.slot || 1}-${i.pos}`;
-    if (seen.has(key)) problems.push({ level: "Fehler", text: `Position ${i.pos}) ist doppelt vergeben`, cell: i.cell });
-    seen.set(key, i);
+    const key = `${i.slot || 1}-${i.pos}`, prev = seen.get(key) || [];
+    if (prev.some((o) => overlap(o, i))) problems.push({ level: "Fehler", text: `Position ${i.pos}) ist doppelt vergeben`, cell: i.cell });
+    seen.set(key, [...prev, i]);
   }
   for (const slot of [...new Set(numbered.map((i) => i.slot || 1))]) {
     const ps = numbered.filter((i) => (i.slot || 1) === slot).map((i) => i.pos).sort((a, b) => a - b);
@@ -286,6 +294,7 @@ export function planFor(athlete, dayItems, rm = {}, { markMissing = true } = {})
   const out = [];
   for (const p of dayItems) {
     if (p.only && !p.only.includes(athlete)) continue;
+    if (p.except && p.except.includes(athlete)) continue;
     const pz = (p.pauses ?? extractPauses(p.raw)).join(" · ");
     const base = { block: p.block, pos: p.pos, slot: p.slot, note: p.note, doku: DOKU[p.block] || "abhaken", type: p.type, lineId: p.lineId ?? null, pauses: pz || null };
     if (p.type === "strength" || p.type === "test") {
