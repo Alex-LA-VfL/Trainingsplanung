@@ -248,7 +248,8 @@ export function parseDay(cells, cat, athletes = []) {
       if (!line.trim()) continue;
       const p = parseLine(line, cat);
       p.block = p.blockOverride || c.block; p.cell = c.cell;
-      for (const u of unknownExercises(p)) problems.push({ level: "Fehler", text: `„${u}“ ist nicht im Übungskatalog`, cell: c.cell });
+      for (const u of unknownExercises(p)) problems.push({ level: "Fehler", cell: c.cell,
+        text: /^\d+\s*x\s*\d+/i.test(u) ? `Doppelpunkt fehlt nach der Dosierung: „${String(line).trim().slice(0, 60)}“ – richtig z. B. „4x12x50%, P 45'': Übung“` : `„${u}“ ist nicht im Übungskatalog` });
       if (athletes.length) for (const n of namesIn(p)) if (!athletes.includes(n)) problems.push({ level: "Hinweis", text: `„${n}“ ist noch nicht freigeschaltet oder falsch geschrieben`, cell: c.cell });
       if (p.type === "free" && !p.exercise) { /* schon gemeldet */ }
       items.push(p);
@@ -256,7 +257,7 @@ export function parseDay(cells, cat, athletes = []) {
   }
   const numbered = items.filter((i) => i.pos != null);
   if (numbered.length && numbered.length < items.length)
-    problems.push({ level: "Fehler", text: `Nur ${numbered.length} von ${items.length} Zeilen haben eine Position – entweder alle nummerieren oder keine` });
+    problems.push({ level: "Fehler", text: `Nur ${numbered.length} von ${items.length} Zeilen haben eine Position – entweder alle nummerieren oder keine. Ohne Position: ${items.filter((i) => i.pos == null).map((i) => `„${String(i.raw).trim().slice(0, 40)}“`).join(", ")}`, cell: items.find((i) => i.pos == null)?.cell });
   // Gleiche Position ist erlaubt, wenn die Zeilen für verschiedene Personen gelten ([Maja] … und [ohne Maja] …)
   const overlap = (a, b) => {
     if (a.only && b.only) return a.only.some((n) => b.only.includes(n));
@@ -267,7 +268,8 @@ export function parseDay(cells, cat, athletes = []) {
   const seen = new Map();
   for (const i of numbered) {
     const key = `${i.slot || 1}-${i.pos}`, prev = seen.get(key) || [];
-    if (prev.some((o) => overlap(o, i))) problems.push({ level: "Fehler", text: `Position ${i.pos}) ist doppelt vergeben`, cell: i.cell });
+    // innerhalb derselben Zelle dürfen mehrere Zeilen dieselbe Position haben (Reihenfolge = Zeilenfolge)
+    if (prev.some((o) => o.cell !== i.cell && overlap(o, i))) problems.push({ level: "Fehler", text: `Position ${i.pos}) ist doppelt vergeben`, cell: i.cell });
     seen.set(key, [...prev, i]);
   }
   for (const slot of [...new Set(numbered.map((i) => i.slot || 1))]) {
