@@ -133,9 +133,10 @@ async function athleteView(me) {
   if (!units.length) return ($app.innerHTML = `<div class="card"><h2>Noch kein Training freigegeben</h2><p class="muted">Sobald dein Trainer den nächsten Tag freigibt, erscheint er hier.</p></div>`);
   let cur = units.find((u) => u.date === today) || units.find((u) => u.date <= today) || units[units.length - 1];
   const draw = async () => {
-    $app.innerHTML = `<div class="days" role="group" aria-label="Trainingstag">${units.slice().reverse().map((u) => `<button data-id="${u.id}" aria-pressed="${u.id === cur.id}" class="${u.free ? "free" : cls(u.id)}${u.date === today ? " today" : ""}">${dShort(u.date)}${u.slot === 2 ? " E2" : ""}<small>${u.free ? (u.date === today ? "heute frei" : "frei") : u.date === today ? "heute" : u.date > today ? "Vorschau" : "KW " + (u.kw ?? "")}</small></button>`).join("")}</div><div id="day"></div>`;
+    $app.innerHTML = `<div class="days" role="group" aria-label="Trainingstag">${units.slice().reverse().map((u) => `<button data-id="${u.id}" aria-pressed="${u.id === cur.id}" class="${u.free ? "free" : cls(u.id)}${u.date === today ? " today" : ""}">${dShort(u.date)}${u.slot === 2 ? " E2" : ""}<small>${u.free ? (u.date === today ? "heute frei" : "frei") : u.date === today ? "heute" : u.date > today ? "Vorschau" : "KW " + (u.kw ?? "")}</small></button>`).join("")}</div><div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost small-btn" id="mymax">Meine Maximalwerte</button></div><div id="maxbox" hidden></div><div id="day"></div>`;
     const bar = $app.querySelector(".days"); bar.scrollLeft = bar.scrollWidth;
     $app.querySelectorAll(".days button").forEach((b) => (b.onclick = () => { cur = units.find((u) => u.id === +b.dataset.id); draw(); }));
+    document.getElementById("mymax").onclick = () => myMax(me);
     if (cur.free) return freeDay(me, cur);
     await dayForm(me, cur, (rated) => {
       done.set(cur.id, rated);
@@ -143,6 +144,37 @@ async function athleteView(me) {
     });
   };
   draw();
+}
+
+// Ist-Vorbelegung aus der Dosierung ohne Prozentangabe: "4×10 (75 %) · 65 kg" → "4×10"
+const istOf = (dose) => String(dose || "").split(" · ")[0].replace(/\s*\(\d+(?:,\d+)? %\)/g, "");
+
+// Kleine Verlaufskurve (auch im Trainer-Reiter Maximalkraft)
+const kgTxt = (v) => String(v).replace(".", ",");
+function sparkSVG(h) {
+  if (h.length < 2) return "";
+  const vs = h.map((x) => x.value), lo = Math.min(...vs), hi = Math.max(...vs), w = 64, ht = 18;
+  const pts = h.map((x, i) => `${(i / (h.length - 1)) * (w - 4) + 2},${hi === lo ? ht / 2 : ht - 2 - ((x.value - lo) / (hi - lo)) * (ht - 4)}`);
+  return `<svg class="spark" viewBox="0 0 ${w} ${ht}" width="${w}" height="${ht}" aria-hidden="true"><polyline points="${pts.join(" ")}" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="${pts.at(-1).split(",")[0]}" cy="${pts.at(-1).split(",")[1]}" r="2.2" fill="currentColor"/></svg>`;
+}
+// Athletin: eigene Maximalwerte auf- und zuklappen
+async function myMax(me) {
+  const $b = document.getElementById("maxbox");
+  if (!$b.hidden) { $b.hidden = true; return; }
+  $b.hidden = false; $b.innerHTML = `<div class="card"><p class="muted">Lädt …</p></div>`;
+  const [{ data: tests }, catalog] = await Promise.all([sb.from("tests").select("exercise_name,date,value,confirmed").eq("athlete_id", me.id).eq("test_type", "1RM").order("date"), cat()]);
+  const H = new Map(); for (const t of tests || []) if (t.exercise_name) (H.get(t.exercise_name) || H.set(t.exercise_name, []).get(t.exercise_name)).push({ ...t, value: Number(t.value) });
+  for (const h of H.values()) h.sort((x, y) => String(x.date).localeCompare(String(y.date)));
+  const order = new Map((catalog?.entries || []).map((e, i) => [e.name, i]));
+  const exs = [...H.keys()].sort((a, b) => (order.get(a) ?? 999) - (order.get(b) ?? 999) || a.localeCompare(b, "de"));
+  const yy = (d) => `${dShort(d).slice(3)}${String(d).slice(2, 4)}`;
+  $b.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h3>Meine Maximalwerte</h3><button type="button" class="btn ghost small-btn" id="maxclose">schließen</button></div>
+    ${exs.length ? `<div class="maxlist">${exs.map((x) => { const h = H.get(x), l = h.at(-1), p = h.at(-2), d = p ? l.value - p.value : null;
+      const cls = d == null ? "" : d > 0 ? "up" : d < 0 ? "down" : "same";
+      return `<div class="maxrow"><span class="mx-n">${esc(x)}</span><span class="mx-v">${kgTxt(l.value)} kg${l.confirmed ? "" : ' <span class="pill warn" title="vom Trainer noch nicht bestätigt">?</span>'}</span>
+        <span class="mx-d ${cls}">${d == null ? "erster Test" : `${d > 0 ? "▲ +" : d < 0 ? "▼ " : "= "}${kgTxt(+d.toFixed(1))} kg`}</span><span class="mx-t small muted">${yy(l.date)}</span><span class="${cls}">${sparkSVG(h)}</span></div>`; }).join("")}</div>
+      <p class="small muted">Aus diesen Werten berechnet die App deine Gewichte (z. B. 75 % von 100 kg = 75 kg, auf 2,5 kg gerundet).</p>` : `<p class="muted">Noch keine Testwerte.</p>`}</div>`;
+  document.getElementById("maxclose").onclick = () => ($b.hidden = true);
 }
 
 // Trainingsfreier Tag: kein Formular, dafür Erholungstipp und Rückblick auf die eigene Woche
@@ -181,7 +213,7 @@ async function dayForm(me, unit, onSaved) {
     sb.from("tests").select("exercise_name,value,date").eq("athlete_id", me.id).eq("test_type", "1RM").order("date", { ascending: false }),
   ]);
   const { data: devs } = await sb.from("deviations").select("*").eq("athlete_id", me.id).eq("unit_id", unit.id);
-  const rm0 = {}; for (const t of tests || []) if (t.exercise_name && !(t.exercise_name in rm0)) rm0[t.exercise_name] = Number(t.value);
+  const rm0 = {}, rmDate = {}; for (const t of tests || []) if (t.exercise_name && !(t.exercise_name in rm0)) { rm0[t.exercise_name] = Number(t.value); rmDate[t.exercise_name] = t.date; }
   const items0 = (lines || []).map((l) => ({ ...l.parsed, lineId: l.id, pos: l.position ?? l.parsed.pos, block: l.block }))
     .sort((a, b) => (a.pos ?? 99) - (b.pos ?? 99));
   const { data: prof } = me.profile_code ? await sb.from("profiles").select("*").eq("code", me.profile_code).maybeSingle() : { data: null };
@@ -221,9 +253,10 @@ async function dayForm(me, unit, onSaved) {
         <div class="iskipbox"><span class="small">nicht gemacht</span><input data-iskipnote="${esc(key)}" placeholder="Warum? (Kommentar)" value="${esc(sk1 ? old?.actual?.note || "" : "")}"></div>`;
       if (e.detail || e.note) html += `<div class="idetail">${esc([e.detail, e.note].filter(Boolean).join(" · "))}</div>`;
       if (e.pauses) html += `<div class="idetail pause">Pause: ${esc(e.pauses)}</div>`;
+      if (b.doku === "je Übung" && !e.test && rm0[e.name] != null && /%/.test(e.dose)) html += `<div class="idetail rmbase">Dein Max: <b>${kgTxt(rm0[e.name])} kg</b> · Test ${dShort(rmDate[e.name])}${String(rmDate[e.name]).slice(2, 4)}</div>`;
       if (b.doku === "je Übung" && !e.test) {
         const planKg = (e.dose.match(/([\d]+(?:,\d+)?) kg/) || [])[1] || "";
-        html += `<div class="ist"><label>Ist <input data-ist="${esc(key)}" value="${esc(old?.actual?.ist ?? e.dose.split(" · ")[0])}"></label><label>kg <input data-kg="${esc(key)}" inputmode="decimal" style="width:76px" placeholder="kg" value="${esc(old?.actual?.kg ?? planKg)}"></label></div>${rateHTML("i:" + key, old?.rating ?? null)}`;
+        html += `<div class="ist"><label>Ist <input data-ist="${esc(key)}" value="${esc(old?.actual?.ist ?? istOf(e.dose))}"></label><label>kg <input data-kg="${esc(key)}" inputmode="decimal" style="width:76px" placeholder="kg" value="${esc(old?.actual?.kg ?? planKg)}"></label></div>${rateHTML("i:" + key, old?.rating ?? null)}`;
       }
       else if (e.test) html += `<label class="ist">Maximalgewicht kg <input data-test="${esc(e.name)}" data-ist="${esc(key)}" inputmode="decimal" value="${esc(old?.actual?.ist ?? "")}"></label>`;
       else if (b.doku === "Würfe") {
@@ -810,7 +843,7 @@ async function diaryPane(me) {
       return `<div class="blk"><h3>${esc(b.block)}${setI?.rating != null ? dot(setI.rating, rsc) : ""}${doneI?.done ? '<span class="pill ok">✓ erledigt</span>' : ""}</h3>${b.items.map((x) => {
         const i = di.get(`${x.lineId}|${x.name}`); const a = i?.actual || {};
         if (a.skip) return `<div class="item"><div class="ihead"><span class="iname" style="text-decoration:line-through;opacity:.7">${esc(x.name)}</span><span class="pill bad">✕ nicht gemacht</span></div>${a.note ? `<div class="idetail">„${esc(a.note)}“</div>` : ""}</div>`;
-        const ist = [a.ist && a.ist !== x.dose.split(" · ")[0] ? `Ist ${a.ist}` : "", a.kg != null ? `${String(a.kg).replace(".", ",")} kg` : "", a.done === true ? "✓" : a.done === false ? "nicht erledigt" : "",
+        const ist = [a.ist && istOf(a.ist) !== istOf(x.dose) ? `Ist ${a.ist}` : "", a.kg != null ? `${String(a.kg).replace(".", ",")} kg` : "", a.done === true ? "✓" : a.done === false ? "nicht erledigt" : "",
           (a.wuerfe || []).map((w) => { const c = w.count ?? throwCount(w.n); return `${w.form || "Würfe"}${w.geraet ? " (" + w.geraet + ")" : ""}: ${w.n}${c != null && String(c) !== String(w.n).trim() ? " = " + c : ""}`; }).join(" · "), (i?.chips || []).join(", ")].filter(Boolean).join(" · ");
         return `<div class="item"><div class="ihead"><span class="iname">${x.replaced ? `<span class="tag">statt ${esc(x.replaced)}</span>` : ""}${esc(x.name)}</span><span class="idose">${esc(x.dose)}</span></div>${ist || i?.rating != null ? `<div class="idetail">${i?.rating != null ? dot(i.rating, rsc) + " " : ""}${esc(ist)}</div>` : ""}</div>`;
       }).join("")}</div>`;
