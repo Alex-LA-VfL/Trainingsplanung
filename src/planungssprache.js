@@ -298,7 +298,7 @@ export function planFor(athlete, dayItems, rm = {}, { markMissing = true } = {})
           let s = `${g.sets}×${reps}`, kg = null;
           if (g.unit === "%") {
             const one = ex && rm[ex.name];
-            if (one) { const exact = one * g.load / 100; kg = { value: r25(exact), exact: Math.round(exact * 10) / 10, dir: r25(exact) > exact + 1e-9 ? "↑" : r25(exact) < exact - 1e-9 ? "↓" : "" }; s += ` · ${String(kg.value).replace(".", ",")} kg${kg.dir}`; }
+            if (one) { const exact = one * g.load / 100; kg = { value: r25(exact), exact: Math.round(exact * 10) / 10, dir: r25(exact) > exact + 1e-9 ? "↑" : r25(exact) < exact - 1e-9 ? "↓" : "" }; s += ` (${String(g.load).replace(".", ",")} %) · ${String(kg.value).replace(".", ",")} kg${kg.dir}`; } // Prozent zur Orientierung
             else s += ` · ${g.load} %${markMissing && ex && ex.rm ? " (1RM fehlt)" : ""}`;
           } else if (g.unit === "kg") s += ` · ${g.load} kg`;
           return s;
