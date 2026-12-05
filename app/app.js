@@ -606,8 +606,13 @@ async function uploadPane(me) {
       if (calRows.length) { const { error } = await sb.from("calendar_entries").insert(calRows); if (error) return ($g.textContent = "Kalender: " + error.message); }
       const { data: exist } = await sb.from("units").select("id,date,slot").gte("date", from).lte("date", to);
       const ids = (exist || []).map((u) => u.id);
-      const { data: docd } = ids.length ? await sb.from("diary_entries").select("unit_id").in("unit_id", ids) : { data: [] };
-      const prot = new Set((docd || []).map((x) => x.unit_id));
+      // Geschützt ist eine Einheit erst, wenn jemand Übungen dokumentiert hat. Nur Befinden oder Abwesenheit
+      // (z. B. morgens „Schule“ eingetragen) blockiert die Aktualisierung nicht; der Eintrag bleibt erhalten.
+      const { data: docd } = ids.length ? await sb.from("diary_entries").select("unit_id,athlete_id,diary_items(id)").in("unit_id", ids) : { data: [] };
+      const prot = new Set((docd || []).filter((x) => (x.diary_items || []).length).map((x) => x.unit_id));
+      const { data: pn } = await sb.from("people").select("id,name");
+      const whoDoc = (uid) => [...new Set((docd || []).filter((x) => x.unit_id === uid && (x.diary_items || []).length).map((x) => (pn || []).find((p) => p.id === x.athlete_id)?.name || "?"))].join(", ");
+      const keptToday = [];
       let n = 0, skipped = 0, nFree = 0, removed = 0; const touched = new Set();
       const FREI = /^\s*frei\b[\s:–—-]*/i;
       for (const { w, d, items } of days) {
@@ -623,7 +628,7 @@ async function uploadPane(me) {
         for (const slot of [...new Set(items.map((i) => i.slot || 1))]) {
           const its = items.filter((i) => (i.slot || 1) === slot);
           const ex = (exist || []).find((u) => u.date === isoDay(d.date) && u.slot === slot);
-          if (ex && (isoDay(d.date) < today || prot.has(ex.id))) { skipped++; touched.add(ex.id); continue; } // vergangene oder dokumentierte Tage bleiben unverändert
+          if (ex && (isoDay(d.date) < today || prot.has(ex.id))) { skipped++; touched.add(ex.id); if (isoDay(d.date) >= today) keptToday.push(`${dShort(isoDay(d.date))}${slot === 2 ? " E2" : ""} (dokumentiert von ${whoDoc(ex.id)})`); continue; } // vergangene oder mit Übungen dokumentierte Tage bleiben unverändert
           const { data: u, error } = await sb.from("units").upsert({ date: isoDay(d.date), slot, kw: w.kw, phase: w.phase, week_hint: w.hint, free: false, day_note: null }, { onConflict: "date,slot" }).select("id").single();
           touched.add(u?.id);
           if (error) return ($g.textContent = `${isoDay(d.date)}: ${error.message}`);
@@ -634,9 +639,10 @@ async function uploadPane(me) {
         }
       }
       // Künftige, undokumentierte Einheiten, die im neuen Plan nicht mehr vorkommen, entfernen
-      const stale = (exist || []).filter((u) => !touched.has(u.id) && u.date >= today && !prot.has(u.id)).map((u) => u.id);
+      const hasEntry = new Set((docd || []).map((x) => x.unit_id)); // Einheiten mit irgendeinem Eintrag nie löschen
+      const stale = (exist || []).filter((u) => !touched.has(u.id) && u.date >= today && !hasEntry.has(u.id)).map((u) => u.id);
       if (stale.length) { await sb.from("plan_lines").delete().in("unit_id", stale); await sb.from("units").delete().in("id", stale); removed = stale.length; }
-      $g.textContent = `Fertig: ${n} Einheiten übernommen${nFree ? `, ${nFree} trainingsfreie Tage` : ""}${removed ? `, ${removed} nicht mehr geplante Einheiten entfernt` : ""}${skipped ? `, ${skipped} unverändert gelassen (vergangen oder schon dokumentiert)` : ""}. Unter „Freigabe“ gibst du neue Tage frei.`; toast("Plan übernommen");
+      $g.textContent = `Fertig: ${n} Einheiten übernommen${nFree ? `, ${nFree} trainingsfreie Tage` : ""}${removed ? `, ${removed} nicht mehr geplante Einheiten entfernt` : ""}${skipped ? `, ${skipped} unverändert gelassen (vergangen oder schon dokumentiert)` : ""}. Unter „Freigabe“ gibst du neue Tage frei.${keptToday.length ? ` ⚠ Nicht aktualisiert, weil schon Übungen dokumentiert sind: ${keptToday.join("; ")}.` : ""}`; toast("Plan übernommen");
     };
   };
 }
