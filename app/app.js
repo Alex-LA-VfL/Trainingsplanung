@@ -608,10 +608,12 @@ async function uploadPane(me) {
       const ids = (exist || []).map((u) => u.id);
       // Geschützt ist eine Einheit erst, wenn jemand Übungen dokumentiert hat. Nur Befinden oder Abwesenheit
       // (z. B. morgens „Schule“ eingetragen) blockiert die Aktualisierung nicht; der Eintrag bleibt erhalten.
-      const { data: docd } = ids.length ? await sb.from("diary_entries").select("unit_id,athlete_id,diary_items(id)").in("unit_id", ids) : { data: [] };
-      const prot = new Set((docd || []).filter((x) => (x.diary_items || []).length).map((x) => x.unit_id));
+      const { data: docd } = ids.length ? await sb.from("diary_entries").select("unit_id,athlete_id,diary_items(rating,chips,actual)").in("unit_id", ids) : { data: [] };
+      // Vorbelegte Felder (Ist, kg, leere Haken) zählen nicht – nur echte Angaben
+      const realDoc = (x) => (x.diary_items || []).some((i) => i.rating != null || (i.chips || []).length || i.actual?.done === true || i.actual?.skip || (i.actual?.wuerfe || []).length);
+      const prot = new Set((docd || []).filter(realDoc).map((x) => x.unit_id));
       const { data: pn } = await sb.from("people").select("id,name");
-      const whoDoc = (uid) => [...new Set((docd || []).filter((x) => x.unit_id === uid && (x.diary_items || []).length).map((x) => (pn || []).find((p) => p.id === x.athlete_id)?.name || "?"))].join(", ");
+      const whoDoc = (uid) => [...new Set((docd || []).filter((x) => x.unit_id === uid && realDoc(x)).map((x) => (pn || []).find((p) => p.id === x.athlete_id)?.name || "?"))].join(", ");
       const keptToday = [];
       let n = 0, skipped = 0, nFree = 0, removed = 0; const touched = new Set();
       const FREI = /^\s*frei\b[\s:–—-]*/i;
