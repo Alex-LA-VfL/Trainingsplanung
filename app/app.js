@@ -614,7 +614,8 @@ async function uploadPane(me) {
       const testAcc = new Set((pn || []).filter((p) => p.preview).map((p) => p.id)); // Testkonten sperren nie
       const realDoc = (x) => !testAcc.has(x.athlete_id) && (x.diary_items || []).some((i) => i.rating != null || (i.chips || []).length || i.actual?.done === true || i.actual?.skip || (i.actual?.wuerfe || []).length);
       const prot = new Set((docd || []).filter(realDoc).map((x) => x.unit_id));
-      const whoDoc = (uid) => [...new Set((docd || []).filter((x) => x.unit_id === uid && realDoc(x)).map((x) => (pn || []).find((p) => p.id === x.athlete_id)?.name || "?"))].join(", ");
+      const what = (x) => { const k = new Set(); for (const i of x.diary_items || []) { if (i.rating != null) k.add("Bewertung"); if ((i.chips || []).length) k.add("Chips"); if (i.actual?.done === true) k.add("erledigt"); if (i.actual?.skip) k.add("nicht gemacht"); if ((i.actual?.wuerfe || []).length) k.add("Würfe"); } return [...k].join("/"); };
+      const whoDoc = (uid) => (docd || []).filter((x) => x.unit_id === uid && realDoc(x)).map((x) => `${(pn || []).find((p) => p.id === x.athlete_id)?.name || "?"}: ${what(x)}`).join(", ");
       const keptToday = [];
       let n = 0, skipped = 0, nFree = 0, removed = 0; const touched = new Set();
       const FREI = /^\s*frei\b[\s:–—-]*/i;
@@ -631,7 +632,7 @@ async function uploadPane(me) {
         for (const slot of [...new Set(items.map((i) => i.slot || 1))]) {
           const its = items.filter((i) => (i.slot || 1) === slot);
           const ex = (exist || []).find((u) => u.date === isoDay(d.date) && u.slot === slot);
-          if (ex && (isoDay(d.date) < today || prot.has(ex.id))) { skipped++; touched.add(ex.id); if (isoDay(d.date) >= today) keptToday.push(`${dShort(isoDay(d.date))}${slot === 2 ? " E2" : ""} (dokumentiert von ${whoDoc(ex.id)})`); continue; } // vergangene oder mit Übungen dokumentierte Tage bleiben unverändert
+          if (ex && (isoDay(d.date) < today || prot.has(ex.id))) { skipped++; touched.add(ex.id); if (isoDay(d.date) >= today) keptToday.push({ label: `${dShort(isoDay(d.date))}${slot === 2 ? " E2" : ""} (${whoDoc(ex.id)})`, unitId: ex.id, its, w }); continue; } // vergangene oder mit Übungen dokumentierte Tage bleiben unverändert
           const { data: u, error } = await sb.from("units").upsert({ date: isoDay(d.date), slot, kw: w.kw, phase: w.phase, week_hint: w.hint, free: false, day_note: null }, { onConflict: "date,slot" }).select("id").single();
           touched.add(u?.id);
           if (error) return ($g.textContent = `${isoDay(d.date)}: ${error.message}`);
@@ -645,7 +646,22 @@ async function uploadPane(me) {
       const hasEntry = new Set((docd || []).map((x) => x.unit_id)); // Einheiten mit irgendeinem Eintrag nie löschen
       const stale = (exist || []).filter((u) => !touched.has(u.id) && u.date >= today && !hasEntry.has(u.id)).map((u) => u.id);
       if (stale.length) { await sb.from("plan_lines").delete().in("unit_id", stale); await sb.from("units").delete().in("id", stale); removed = stale.length; }
-      $g.textContent = `Fertig: ${n} Einheiten übernommen${nFree ? `, ${nFree} trainingsfreie Tage` : ""}${removed ? `, ${removed} nicht mehr geplante Einheiten entfernt` : ""}${skipped ? `, ${skipped} unverändert gelassen (vergangen oder schon dokumentiert)` : ""}. Unter „Freigabe“ gibst du neue Tage frei.${keptToday.length ? ` ⚠ Nicht aktualisiert, weil schon Übungen dokumentiert sind: ${keptToday.join("; ")}.` : ""}`; toast("Plan übernommen");
+      $g.textContent = `Fertig: ${n} Einheiten übernommen${nFree ? `, ${nFree} trainingsfreie Tage` : ""}${removed ? `, ${removed} nicht mehr geplante Einheiten entfernt` : ""}${skipped ? `, ${skipped} unverändert gelassen (vergangen oder schon dokumentiert)` : ""}. Unter „Freigabe“ gibst du neue Tage frei.${keptToday.length ? ` ⚠ Nicht aktualisiert, weil schon Übungen dokumentiert sind: ${keptToday.map((k) => k.label).join("; ")}.` : ""}`;
+      if (keptToday.length) { // Trainer entscheidet: trotzdem ersetzen
+        const fb = document.createElement("button"); fb.className = "btn ghost"; fb.textContent = "Trotzdem aktualisieren";
+        const fh = document.createElement("p"); fh.className = "small muted"; fh.textContent = "Ersetzt den Plan dieser Tage. Bereits eingetragene Bewertungen, Haken und Würfe zu den alten Übungen erscheinen danach nicht mehr; Befinden, Abwesenheit und Kommentar bleiben.";
+        $g.after(fb, fh);
+        fb.onclick = async () => {
+          fb.disabled = true;
+          for (const k of keptToday) {
+            await sb.from("units").update({ kw: k.w.kw, phase: k.w.phase, week_hint: k.w.hint, free: false, day_note: null }).eq("id", k.unitId);
+            await sb.from("plan_lines").delete().eq("unit_id", k.unitId);
+            const { error } = await sb.from("plan_lines").insert(k.its.map((p) => ({ unit_id: k.unitId, position: p.pos, block: p.block, raw_text: p.raw, parsed: p, author_id: me.id, source_cell: p.cell })));
+            if (error) { fh.textContent = error.message; return; }
+          }
+          fh.textContent = `Aktualisiert: ${keptToday.map((k) => k.label.split(" (")[0]).join(", ")}.`; fb.remove();
+        };
+      } toast("Plan übernommen");
     };
   };
 }
