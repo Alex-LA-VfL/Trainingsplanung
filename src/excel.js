@@ -73,7 +73,7 @@ export function readArtenSheet(XLSX, wb) {
   const cA = ci(/^Art$/), cW = ci(/^Stichw/), cI = ci(/^Symbol/), cV = ci(/sichtbar/i), cL = ci(/^Bezeichnung/);
   const out = [];
   for (let i = hi + 1; i < rows.length; i++) {
-    const r = rows[i] || []; const art = String(r[cA] ?? "").trim(); if (!art) continue;
+    const r = rows[i] || []; const art = String(r[cA] ?? "").trim(); if (!art) break; // Leerzeile beendet die Tabelle (darunter Hinweise)
     out.push({ art, words: String(r[cW] ?? "").split(/\s*;\s*/).map((x) => x.trim()).filter(Boolean), icon: cI >= 0 ? String(r[cI] ?? "").trim() : "",
       visible: cV < 0 || !/^(nein|n|0|false)$/i.test(String(r[cV] ?? "").trim()), level: cL >= 0 && r[cL] ? String(r[cL]).trim() : null });
   }
