@@ -445,13 +445,13 @@ async function backupReminder() {
 const canWrite = (me) => me.role === "planer" || (me.role === "cotrainer" && !!me.may_write);
 
 async function trainerView(me) {
-  const tabs = me.role === "planer" ? ["Rückmeldungen", "Tagebuch", "Maximalkraft", "Plan hochladen", "Freigabe", "Personen", "Sicherung"] : ["Rückmeldungen", "Tagebuch", "Maximalkraft"];
+  const tabs = me.role === "planer" ? ["Rückmeldungen", "Tagebuch", "Plan", "Maximalkraft", "Plan hochladen", "Freigabe", "Personen", "Sicherung"] : ["Rückmeldungen", "Tagebuch", "Plan", "Maximalkraft"];
   let cur = tabs[0];
   let reminder = me.role === "planer" ? await backupReminder() : "";
   const draw = () => {
     $app.innerHTML = `${reminder}<div class="tabs" role="tablist">${tabs.map((t) => `<button role="tab" aria-selected="${t === cur}">${t}</button>`).join("")}</div><div id="pane"></div>`;
     $app.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => { cur = b.textContent; draw(); }));
-    ({ "Rückmeldungen": feedbackPane, "Tagebuch": diaryPane, "Maximalkraft": strengthPane, "Plan hochladen": uploadPane, "Freigabe": releasePane, "Personen": peoplePane, "Sicherung": backupPane })[cur](me);
+    ({ "Rückmeldungen": feedbackPane, "Tagebuch": diaryPane, "Plan": planPane, "Maximalkraft": strengthPane, "Plan hochladen": uploadPane, "Freigabe": releasePane, "Personen": peoplePane, "Sicherung": backupPane })[cur](me);
   };
   draw();
 }
@@ -669,6 +669,75 @@ async function uploadPane(me) {
       } toast("Plan übernommen");
     };
   };
+}
+
+// Planansicht für Trainer: Woche für Woche, als Gruppe oder genau so, wie eine Athletin sie sieht (nur lesen)
+const planState = { monday: null, view: "Gruppe" };
+async function planPane() {
+  const $p = document.getElementById("pane");
+  const mondayOf = (d) => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  if (!planState.monday) planState.monday = mondayOf(new Date());
+  const mon = planState.monday, from = isoDay(mon), to = isoDay(new Date(mon.getTime() + 6 * 864e5)), today = isoDay(new Date());
+  const [{ data: people }, { data: units }, { data: cal }] = await Promise.all([
+    sb.from("people").select("id,name,role,active,training_days,profile_code,sex,preview").eq("role", "athletin").eq("active", true).order("name"),
+    sb.from("units").select("*").gte("date", from).lte("date", to).order("date").order("slot"),
+    sb.from("calendar_entries").select("*").lte("date_from", to).gte("date_to", from),
+  ]);
+  const ath = (people || []).filter((p) => !p.preview), us = units || [], ids = us.map((u) => u.id);
+  const [{ data: lines }, { data: entries }] = await Promise.all([
+    ids.length ? sb.from("plan_lines").select("*").in("unit_id", ids) : { data: [] },
+    ids.length ? sb.from("diary_entries").select("unit_id,athlete_id,day_rating,scale,absence").in("unit_id", ids) : { data: [] },
+  ]);
+  const A = ath.find((p) => p.id === planState.view);
+  let rm = {}, prof = null, devs = [];
+  if (A) {
+    const [{ data: tests }, { data: pf }, { data: dv }] = await Promise.all([
+      sb.from("tests").select("exercise_name,value,date").eq("athlete_id", A.id).eq("test_type", "1RM").order("date", { ascending: false }),
+      A.profile_code ? sb.from("profiles").select("*").eq("code", A.profile_code).maybeSingle() : { data: null },
+      ids.length ? sb.from("deviations").select("*").eq("athlete_id", A.id).in("unit_id", ids) : { data: [] },
+    ]);
+    for (const t of (tests || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)))) if (t.exercise_name && !(t.exercise_name in rm)) rm[t.exercise_name] = Number(t.value);
+    prof = pf; devs = dv || [];
+  }
+  const kw = us.find((u) => u.kw)?.kw, phase = us.find((u) => u.phase)?.phase, hint = us.find((u) => u.week_hint)?.week_hint;
+  const days = Array.from({ length: 7 }, (_, i) => isoDay(new Date(mon.getTime() + i * 864e5)));
+  const calOf = (d) => (cal || []).filter((c) => c.date_from <= d && c.date_to >= d && c.kind !== "frei");
+  const blockList = (items, render) => { const bl = []; for (const e of items) { const l = bl[bl.length - 1]; if (l && l.block === e.block) l.items.push(e); else bl.push({ block: e.block, items: [e] }); }
+    return bl.map((b) => `<div class="pv-blk"><div class="pv-bn">${esc(b.block)}</div>${b.items.map(render).join("")}</div>`).join(""); };
+  const unitHTML = (u) => {
+    const ls = (lines || []).filter((l) => l.unit_id === u.id).map((l) => ({ ...l.parsed, lineId: l.id, pos: l.position ?? l.parsed?.pos, block: l.block, raw: l.raw_text })).sort((a, b) => (a.pos ?? 99) - (b.pos ?? 99));
+    const badges = [u.free ? '<span class="pill ok">trainingsfrei</span>' : u.released ? '<span class="pill ok">freigegeben</span>' : '<span class="pill warn">nicht freigegeben</span>', u.slot === 2 ? '<span class="pill">Einheit 2</span>' : ""];
+    let body = "";
+    if (u.free) body = `<p class="small muted">${esc(u.day_note || "Erholung")}</p>`;
+    else if (!A) {
+      body = blockList(ls, (e) => `<div class="pv-line">${esc(String(e.raw || "").replace(/^\s*\d+\)\s*/, ""))}</div>`);
+      const n = (entries || []).filter((x) => x.unit_id === u.id).length; if (n) badges.push(`<span class="pill">${n} dokumentiert</span>`);
+    } else if (!seesDay(A, u.date)) body = `<p class="small muted">kein Trainingstag von ${esc(A.name)}</p>`;
+    else {
+      const pr = applyProfile(ls, prof, A.sex), adj = applyDeviations(pr.items, rm, devs.filter((d) => d.unit_id === u.id)), plan = planFor(A.name, adj.items, adj.rm);
+      body = (adj.notes.length ? `<p class="small"><span class="pill warn">angepasst</span> ${esc(adj.notes.join(" · "))}</p>` : "") +
+        blockList(plan, (e) => `<div class="pv-item"><span>${e.replaced ? `<span class="tag">statt ${esc(e.replaced)}</span>` : ""}${esc(e.name)}</span><span class="pv-dose">${esc(e.dose || "")}</span></div>${e.pauses ? `<div class="small muted">Pause: ${esc(e.pauses)}</div>` : ""}`) || `<p class="small muted">für ${esc(A.name)} nichts geplant</p>`;
+      const en = (entries || []).find((x) => x.unit_id === u.id && x.athlete_id === A.id);
+      if (en) badges.push(en.absence ? `<span class="pill ${HEALTH.has(en.absence) ? "bad" : ""}">${esc(en.absence)}</span>` : en.day_rating != null ? dot(en.day_rating, en.scale ?? 5) : '<span class="pill">angefangen</span>');
+    }
+    return `<div class="pv-unit">${badges.join(" ")}${body}</div>`;
+  };
+  $p.innerHTML = `<div class="card pv-head">
+      <div class="row" style="justify-content:space-between"><div class="row"><button class="btn ghost small-btn" id="pvprev" aria-label="Woche zurück">←</button><b>KW ${kw ?? "–"} · ${dShort(from)}–${dShort(to)}</b><button class="btn ghost small-btn" id="pvnext" aria-label="Woche vor">→</button><button class="btn ghost small-btn" id="pvtoday">diese Woche</button></div>
+      <select id="pvview"><option value="Gruppe">Gruppe (wie geplant)</option>${ath.map((p) => `<option value="${esc(p.id)}" ${p.id === planState.view ? "selected" : ""}>${esc(p.name)}${p.profile_code ? " (" + esc(p.profile_code) + ")" : ""}</option>`).join("")}</select></div>
+      ${phase || hint ? `<p class="small muted">${phase ? "Phase " + esc(phase) : ""}${phase && hint ? " · " : ""}${hint ? esc(hint) : ""}</p>` : ""}
+      ${A ? `<p class="small muted">So sieht ${esc(A.name)} den Plan: mit Profil${A.profile_code ? " " + esc(A.profile_code) : ""}, Gewichten aus ihren Maximalwerten und deinen Abweichungen.</p>` : ""}
+    </div>
+    <div class="pv-week">${days.map((d) => { const du = us.filter((u) => u.date === d), c = calOf(d);
+      return `<div class="pv-day${d === today ? " pv-today" : ""}${!du.length ? " pv-empty" : ""}"><div class="pv-date">${dShort(d)}${d === today ? ' <span class="pill ok">heute</span>' : ""}</div>
+        ${c.map((x) => `<div class="pv-cal pv-${esc(x.kind)}">${esc(x.title || x.kind)}</div>`).join("")}
+        ${du.length ? du.map(unitHTML).join("") : '<p class="small muted">kein Plan</p>'}</div>`; }).join("")}</div>`;
+  const go = (dd) => { planState.monday = new Date(planState.monday.getTime() + dd * 864e5); planPane(); };
+  document.getElementById("pvprev").onclick = () => go(-7);
+  document.getElementById("pvnext").onclick = () => go(7);
+  document.getElementById("pvtoday").onclick = () => { planState.monday = null; planPane(); };
+  document.getElementById("pvview").value = A ? A.id : "Gruppe";
+  document.getElementById("pvview").onchange = (e) => { planState.view = e.target.value; planPane(); };
 }
 
 async function releasePane() {

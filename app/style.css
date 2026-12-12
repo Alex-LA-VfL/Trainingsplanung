@@ -157,3 +157,19 @@ code{font:13px var(--f-mono);background:var(--code);padding:1px 5px;border-radiu
 .mx-d{grid-area:d;font-size:12px;font-weight:600}.mx-t{grid-area:t;text-align:right}
 .maxrow>span:last-child{grid-area:s}
 .idetail.rmbase{color:var(--muted)}
+/* Planansicht Trainer */
+.pv-head select{max-width:100%}
+.pv-week{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.pv-day{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;gap:8px;align-content:start}
+.pv-day.pv-today{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.pv-day.pv-empty{opacity:.6}
+.pv-date{font:700 16px var(--f-display)}
+.pv-unit{display:grid;gap:6px}
+.pv-blk{border-top:1px solid var(--line);padding-top:6px}
+.pv-bn{font:600 11px var(--f-body);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.pv-line{font-size:13px;line-height:1.35;white-space:pre-wrap}
+.pv-item{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.pv-dose{font:12px var(--f-mono);text-align:right}
+.pv-cal{font-size:12px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--code)}
+.pv-cal.pv-Wettkampf{background:var(--mark-soft);color:var(--mark)}
+.pv-cal.pv-Schulferien,.pv-cal.pv-Feiertag{background:var(--accent-soft);color:var(--accent)}
