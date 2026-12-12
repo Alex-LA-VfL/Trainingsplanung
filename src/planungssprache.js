@@ -117,16 +117,18 @@ const names = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
 const num = (s) => (s == null || s === "" ? null : Number(String(s).replace(",", ".")));
 
 function parseItem(t, cat) {
-  let alt = null, reps = null, hint = null, m;
-  if ((m = t.match(/\[([^\]:]+):\s*([^\]]+)\]/))) {
-    alt = { who: names(m[1]), raw: m[2].trim() };
-    alt.exercise = cat.find(alt.raw);
-    t = t.replace(m[0], "").trim();
+  let reps = null, hint = null, m; const alts = [];
+  // Ersatzübungen: [Alena, Noemi: Flößen] [Maja: Landmine Press] oder [Alena, Noemi: Flößen; Maja: Landmine Press]
+  while ((m = t.match(/\[([^\]:]+):\s*([^\]]+)\]/))) {
+    const groups = (m[1] + ":" + m[2]).split(/\s*;\s*/);
+    for (const g of groups) { const k = g.indexOf(":"); if (k < 0) continue; const raw = g.slice(k + 1).trim(); alts.push({ who: names(g.slice(0, k)), raw, exercise: cat.find(raw) }); }
+    t = t.replace(m[0], " ").replace(/\s+/g, " ").trim();
   }
+  const alt = alts[0] || null;
   if ((m = t.match(/\((\d+)\)\s*$/))) { reps = +m[1]; t = t.replace(m[0], "").trim(); }
   else if ((m = t.match(/^(.+?)\s*\(([^)]*)\)\s*$/)) && !cat.find(t)) { hint = m[2]; }
   const exercise = cat.find(t);
-  return { raw: t, exercise, reps, alt, hint };
+  return { raw: t, exercise, reps, alt, alts, hint };
 }
 
 /**
@@ -219,7 +221,9 @@ export function unknownExercises(p) {
   const chk = (raw, ex) => { if (raw && !ex) out.push(raw); };
   switch (p.type) {
     case "test": case "strength":
-      p.items.forEach((i) => { chk(i.raw, i.exercise); if (i.alt) chk(i.alt.raw, i.alt.exercise); }); break;
+      p.items.forEach((i) => { const al = i.alts || (i.alt ? [i.alt] : []);
+        if (!i.raw && al.length) out.push(`[${al.map((a) => a.who.join(", ") + ": " + a.raw).join("] [")}]`); // Ersatz ohne Übung davor
+        chk(i.raw, i.exercise); for (const a of al) chk(a.raw, a.exercise); }); break;
     case "technique": p.groups.forEach((g) => chk(g.disc, g.exercise)); break;
     case "circuit": (p.stationList || []).forEach((s) => chk(s.raw, s.exercise)); break;
     case "series": p.items.forEach((i) => chk(i.raw, i.exercise)); break;
@@ -231,7 +235,7 @@ export function unknownExercises(p) {
 /** Alle Athletinnen-Namen, die in einer Zeile vorkommen */
 export function namesIn(p) {
   const s = new Set([...(p.only || []), ...(p.except || [])]);
-  if (p.items) p.items.forEach((i) => i.alt && i.alt.who.forEach((n) => s.add(n)));
+  if (p.items) p.items.forEach((i) => (i.alts || (i.alt ? [i.alt] : [])).forEach((a) => a.who.forEach((n) => s.add(n))));
   if (p.groups) p.groups.forEach((g) => g.who.forEach((n) => s.add(n)));
   return [...s];
 }
@@ -249,7 +253,9 @@ export function parseDay(cells, cat, athletes = []) {
       const p = parseLine(line, cat);
       p.block = p.blockOverride || c.block; p.cell = c.cell;
       for (const u of unknownExercises(p)) problems.push({ level: "Fehler", cell: c.cell,
-        text: /^\d+\s*x\s*\d+/i.test(u) ? `Doppelpunkt fehlt nach der Dosierung: „${String(line).trim().slice(0, 60)}“ – richtig z. B. „4x12x50%, P 45'': Übung“` : `„${u}“ ist nicht im Übungskatalog` });
+        text: /^\[[^\]]*:/.test(u) ? `Ersatz ${u} steht ohne Übung davor – direkt hinter die ersetzte Übung schreiben (ohne Komma), z. B. „Butterfly vw Petziball [Alena, Noemi: Flößen] [Maja: Landmine Press]“; als Zusatzübung nur für einzelne eine eigene Zeile „[Maja] 3x10: Landmine Press“`
+          : /^\d+\s*x\s*\d+\s*m\b/i.test(u) || /^\d+\s*x\s*\d+\s*x\s*\d+\s*m\b/i.test(u) ? `Lauf ohne Übungsnamen: „${String(line).trim().slice(0, 60)}“ – richtig z. B. „4x200m Tempolauf, P 4'“ (ohne Doppelpunkt; Zeiten als Hinweis mit »)`
+          : /^\d+\s*x\s*\d+/i.test(u) ? `Doppelpunkt fehlt nach der Dosierung: „${String(line).trim().slice(0, 60)}“ – richtig z. B. „4x12x50%, P 45'': Übung“` : `„${u}“ ist nicht im Übungskatalog` });
       if (athletes.length) for (const n of namesIn(p)) if (!athletes.includes(n)) problems.push({ level: "Hinweis", text: `„${n}“ ist noch nicht freigeschaltet oder falsch geschrieben`, cell: c.cell });
       if (p.type === "free" && !p.exercise) { /* schon gemeldet */ }
       items.push(p);
@@ -302,7 +308,8 @@ export function planFor(athlete, dayItems, rm = {}, { markMissing = true } = {})
     if (p.type === "strength" || p.type === "test") {
       for (const it of p.items) {
         let ex = it.exercise, name = ex ? ex.name : it.raw, replaced = null;
-        if (it.alt && it.alt.who.includes(athlete)) { replaced = name; ex = it.alt.exercise; name = ex ? ex.name : it.alt.raw; }
+        const al = (it.alts || (it.alt ? [it.alt] : [])).find((a) => a.who.includes(athlete));
+        if (al) { replaced = name; ex = al.exercise; name = ex ? ex.name : al.raw; }
         if (p.type === "test") { out.push({ ...base, name, replaced, dose: "Maximalkrafttest", test: true }); continue; }
         const dose = p.setGroups.map((g) => {
           const reps = it.reps || g.reps;
