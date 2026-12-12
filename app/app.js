@@ -623,7 +623,7 @@ async function uploadPane(me) {
         ...kal.filter((k) => !k.ferien).map((r) => ({ date_from: r.date, date_to: r.date, kind: "Feiertag", title: r.key })),
         ...mergeRuns(ter, 1).map((r) => { const p = parseTermin(r.key), a = classify(p.title, arten);
           return { date_from: r.from, date_to: r.to, kind: a.art, title: a.art === "frei" ? (p.title.replace(/^\s*frei\b[\s:–—-]*/i, "") || "trainingsfrei") : p.title, place: p.place, url: p.url, starters: p.starters, icon: a.icon || null, level: a.level || null, visible: a.visible !== false }; }),
-      ];
+      ].map((r) => ({ place: null, url: null, starters: null, icon: null, level: null, visible: true, ...r })); // alle Zeilen mit gleichen Spalten, sonst setzt die Datenbank fehlende auf null
       // Saisonwochen: Phase, Hinweis und geplante Wochentage für alle sichtbar (ohne Inhalte)
       const sw = new Map();
       for (const { w, d, items } of days) { const mon = isoDay(new Date(d.date.getTime() - ((d.date.getDay() + 6) % 7) * 864e5));
