@@ -133,8 +133,13 @@ async function athleteView(me) {
   if (!units.length) return ($app.innerHTML = `<div class="card"><h2>Noch kein Training freigegeben</h2><p class="muted">Sobald dein Trainer den nächsten Tag freigibt, erscheint er hier.</p></div>`);
   let cur = units.find((u) => u.date === today) || units.find((u) => u.date <= today) || units[units.length - 1];
   const draw = async () => {
-    $app.innerHTML = `<div class="days" role="group" aria-label="Trainingstag">${units.slice().reverse().map((u) => `<button data-id="${u.id}" aria-pressed="${u.id === cur.id}" class="${u.free ? "free" : cls(u.id)}${u.date === today ? " today" : ""}">${dShort(u.date)}${u.slot === 2 ? " E2" : ""}<small>${u.free ? (u.date === today ? "heute frei" : "frei") : u.date === today ? "heute" : u.date > today ? "Vorschau" : "KW " + (u.kw ?? "")}</small></button>`).join("")}</div><div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost small-btn" id="mymax">Meine Maximalwerte</button></div><div id="maxbox" hidden></div><div id="day"></div>`;
-    const bar = $app.querySelector(".days"); bar.scrollLeft = bar.scrollWidth;
+    $app.innerHTML = `<div class="days" role="group" aria-label="Trainingstag">${units.slice().reverse().map((u) => `<button data-id="${u.id}" aria-pressed="${u.id === cur.id}" class="${u.free ? "free" : cls(u.id)}${u.date === today ? " today" : ""}">${dShort(u.date)}${u.slot === 2 ? " E2" : ""}<small>${u.free ? (u.date === today ? "heute frei" : "frei") : u.date === today ? "heute" : u.date > today ? "Vorschau" : "KW " + (u.kw ?? "")}</small></button>`).join("")}</div><div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost small-btn" id="totoday">← zurück zu heute</button><button type="button" class="btn ghost small-btn" id="mymax">Meine Maximalwerte</button></div><div id="maxbox" hidden></div><div id="day"></div>`;
+    // Leiste so scrollen, dass der gewählte Tag sichtbar bleibt (nicht immer zurück auf heute)
+    const bar = $app.querySelector(".days"), sel = bar.querySelector('[aria-pressed="true"]');
+    bar.scrollLeft = sel ? sel.offsetLeft - bar.offsetLeft - (bar.clientWidth - sel.offsetWidth) / 2 : bar.scrollWidth;
+    const tu = units.find((u) => u.date === today);
+    const $th = document.getElementById("totoday");
+    if (tu && tu.id !== cur.id) $th.onclick = () => { cur = tu; draw(); }; else $th?.remove?.();
     $app.querySelectorAll(".days button").forEach((b) => (b.onclick = () => { cur = units.find((u) => u.id === +b.dataset.id); draw(); }));
     document.getElementById("mymax").onclick = () => myMax(me);
     if (cur.free) return freeDay(me, cur);

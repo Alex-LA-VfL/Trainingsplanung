@@ -36,7 +36,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .days{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
 .days button{flex:0 0 auto;font:600 14px var(--f-body);border:1.5px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:6px 10px;cursor:pointer;text-align:center;line-height:1.2}
 .days button small{display:block;font-weight:400;color:var(--muted)}
-.days button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.days button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+.days button[aria-pressed="true"] small{color:var(--accent-ink);opacity:.85}
 .days button.done::after{content:" ✓";color:var(--accent)}
 .pill{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--code)}
 .pill.warn{background:var(--mark-soft);color:var(--mark)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.ok{background:var(--accent-soft);color:var(--accent)}
@@ -96,7 +97,7 @@ code{font:13px var(--f-mono);background:var(--code);padding:1px 5px;border-radiu
 .rate.r10 .rlabel{grid-column:1/-1;margin:2px 0 0;min-height:1.2em}
 .setrate:has(.r10){display:grid}
 .rate.r10 button[aria-pressed="true"][data-v="4"],.rate.r10 button[aria-pressed="true"][data-v="5"]{color:#1d2320}
-.days button.today:not([aria-pressed="true"]){color:var(--accent);border-color:var(--accent)}
+.days button.today:not([aria-pressed="true"]){color:var(--accent)}
 .days button.today:not([aria-pressed="true"]) small{color:var(--accent);font-weight:700}
 /* Verlauf Tag gesamt */
 .hmtab{width:auto;border-collapse:separate;border-spacing:0}
@@ -132,7 +133,7 @@ code{font:13px var(--f-mono);background:var(--code);padding:1px 5px;border-radiu
 /* Trainingsfrei */
 .days button.free{border-style:dashed;background:transparent;color:var(--muted)}
 .days button.free small{color:var(--accent);font-weight:600}
-.days button.free[aria-pressed="true"]{border-style:solid;background:var(--accent-soft);color:var(--ink)}
+.days button.free[aria-pressed="true"]{border-style:solid;background:var(--accent);color:var(--accent-ink)}
 .freecard{gap:14px}
 .free-head{display:flex;align-items:center;gap:12px}
 .free-tip,.free-week{display:grid;gap:4px;padding:12px 14px;border-radius:12px;background:var(--accent-soft)}
