@@ -145,6 +145,7 @@ export function parseLine(line, cat) {
   if ((m = l.match(/^\{([^}]+)\}\s*(.+)$/))) { r.blockOverride = m[1].trim(); l = m[2]; }
   if ((m = l.match(/^\[\s*(?:ohne|außer|nicht)\s+([^\]]+)\]\s*(.+)$/i))) { r.except = names(m[1]); l = m[2]; } // alle außer
   else if ((m = l.match(/^\[([^\]]+)\]\s*(.+)$/))) { r.only = names(m[1]); l = m[2]; }
+  l = l.replace(/^(\d+\s*x\s*\d+)\s*x\s+(?=[A-Za-zÄÖÜäöü])/, "$1 "); // „3x3x Ins/Outs“ = 3x3 Ins/Outs
 
   // Maximalkrafttest
   if ((m = l.match(/^1\s?RM:\s*(.+)$/i))) {

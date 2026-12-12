@@ -590,18 +590,21 @@ async function uploadPane(me) {
     const { data: ppl } = await sb.from("people").select("name,preview").eq("role", "athletin");
     const athletes = (ppl || []).filter((p) => !p.preview).map((p) => p.name); // Testkonten (Vorschau) nicht prüfen
     const notYet = data.athletes.filter((n) => !athletes.includes(n));
-    const days = []; const problems = [...mc.problems];
+    const days = []; const problems = [...mc.problems]; const todayIso = isoDay(new Date()); let pastHidden = 0;
     for (const w of data.weeks) w.days.forEach((d, di) => {
-      d.cells.filter((x) => !HAUPTBLOECKE.includes(x.block)).forEach((x) => problems.push({ level: "Fehler", text: `Unbekannter Hauptblock „${x.block}“`, cell: x.cell, where: `KW ${w.kw} ${TAGE[di]}` }));
+      const past = d.date && isoDay(d.date) < todayIso; // vergangene Tage werden nie überschrieben → Meldungen dazu ausblenden
+      const push0 = problems.push.bind(problems); const problemsPush = (p) => (past ? pastHidden++ : push0(p));
+      d.cells.filter((x) => !HAUPTBLOECKE.includes(x.block)).forEach((x) => problemsPush({ level: "Fehler", text: `Unbekannter Hauptblock „${x.block}“`, cell: x.cell, where: `KW ${w.kw} ${TAGE[di]}` }));
       const r = parseDay(d.cells, c, [...new Set([...athletes, ...data.athletes])]);
-      r.problems.forEach((p) => problems.push({ ...p, where: `KW ${w.kw} ${TAGE[di]}` }));
+      r.problems.forEach((p) => problemsPush({ ...p, where: `KW ${w.kw} ${TAGE[di]}` }));
       if (d.date) days.push({ w, d, items: r.items });
-      if (r.items.length && /^\s*frei\b/i.test(d.termine || "")) problems.push({ level: "Hinweis", text: "Als „frei“ markiert, enthält aber Trainingsinhalte – die Inhalte werden übernommen", where: `KW ${w.kw} ${TAGE[di]}` });
+      if (r.items.length && /^\s*frei\b/i.test(d.termine || "")) problemsPush({ level: "Hinweis", text: "Als „frei“ markiert, enthält aber Trainingsinhalte – die Inhalte werden übernommen", where: `KW ${w.kw} ${TAGE[di]}` });
     });
     const errs = problems.filter((p) => p.level === "Fehler");
     const lines = days.reduce((a, x) => a + x.items.length, 0);
     $r.innerHTML = `<p><b>${data.weeks.length}</b> Wochen · <b>${days.filter((x) => x.items.length).length}</b> Trainingstage · <b>${days.filter((x) => !x.items.length && /^\s*frei\b/i.test(x.d.termine || "")).length}</b> frei · <b>${lines}</b> Zeilen · <b>${errs.length}</b> Fehler · <b>${problems.length - errs.length}</b> Hinweise</p>
       ${notYet.length ? `<p class="small muted">Noch nicht freigeschaltet: ${esc(notYet.join(", "))}. Ihr Plan wird trotzdem übernommen und erscheint, sobald du sie unter „Personen“ freischaltest.</p>` : ""}${problems.map((p) => `<div class="prob"><span class="pill ${p.level === "Fehler" ? "bad" : "warn"}">${p.level}</span><span>${esc(p.where)}: ${esc(p.text)}</span><code>${esc(p.cell || "")}</code></div>`).join("")}
+      ${pastHidden ? `<p class="small muted">${pastHidden} Meldung${pastHidden === 1 ? "" : "en"} zu vergangenen Tagen ausgeblendet (diese Tage werden nicht mehr verändert).</p>` : ""}
       <div class="row"><button class="btn" id="go" ${errs.length ? "disabled" : ""}>In die Datenbank übernehmen</button>${errs.length ? `<span class="small muted">Erst die Fehler in der Excel beheben.</span>` : ""}</div><p class="small muted" id="prog"></p>`;
     if (errs.length) return;
     document.getElementById("go").onclick = async () => {
