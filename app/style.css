@@ -236,3 +236,8 @@ code{font:13px var(--f-mono);background:var(--code);padding:1px 5px;border-radiu
 .sz-sheet.open{transform:none}
 .grip{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px}
 .dlw{display:grid;justify-items:end;gap:1px}.dl{white-space:nowrap}
+.ist .sg{min-width:14px}
+.item .ist{flex-wrap:nowrap}
+.item .ist label:first-of-type{flex:1;min-width:0}
+.item .ist label:first-of-type input{width:100%;min-width:0}
+.item .ist label + label{flex:0 0 auto}

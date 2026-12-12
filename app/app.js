@@ -272,8 +272,12 @@ async function dayForm(me, unit, onSaved) {
       if (e.pauses) html += `<div class="idetail pause">Pause: ${esc(e.pauses)}</div>`;
       if (b.doku === "je Übung" && !e.test && rm0[e.name] != null && /%/.test(e.dose)) html += `<div class="idetail rmbase">Dein Max: <b>${kgTxt(rm0[e.name])} kg</b> · Test ${dShort(rmDate[e.name])}${String(rmDate[e.name]).slice(2, 4)}</div>`;
       if (b.doku === "je Übung" && !e.test) {
-        const planKg = (e.dose.match(/([\d]+(?:,\d+)?) kg/) || [])[1] || "";
-        html += `<div class="ist"><label>Ist <input data-ist="${esc(key)}" value="${esc(old?.actual?.ist ?? istOf(e.dose))}"></label><label>kg <input data-kg="${esc(key)}" inputmode="decimal" style="width:76px" placeholder="kg" value="${esc(old?.actual?.kg ?? planKg)}"></label></div>${rateHTML("i:" + key, old?.rating ?? null)}`;
+        // je Satzgruppe ein Ist/kg-Paar (erste Gruppe mit dem bisherigen Schlüssel, weitere mit @1, @2 …)
+        const grs = String(e.dose || "").split(" + ");
+        html += grs.map((g, gi) => { const k2 = gi ? `${key}@${gi}` : key, os = old?.actual?.sets?.[gi];
+          const planKg = (g.match(/([\d]+(?:,\d+)?) kg/) || [])[1] || "";
+          const vIst = os?.ist ?? (gi ? null : old?.actual?.ist) ?? istOf(g), vKg = os?.kg ?? (gi ? null : old?.actual?.kg) ?? planKg;
+          return `<div class="ist">${grs.length > 1 ? `<span class="small muted sg">${gi + 1}.</span>` : ""}<label>Ist <input data-ist="${esc(k2)}" value="${esc(vIst)}"></label><label>kg <input data-kg="${esc(k2)}" inputmode="decimal" style="width:76px" placeholder="kg" value="${esc(vKg)}"></label></div>`; }).join("") + rateHTML("i:" + key, old?.rating ?? null);
       }
       else if (e.test) html += `<label class="ist">Maximalgewicht kg <input data-test="${esc(e.name)}" data-ist="${esc(key)}" inputmode="decimal" value="${esc(old?.actual?.ist ?? "")}"></label>`;
       else if (b.doku === "Würfe") {
@@ -411,8 +415,11 @@ async function dayForm(me, unit, onSaved) {
       const items = new Map();
       const get = (key) => { if (!items.has(key)) items.set(key, { diary_id: saved.id, plan_line_id: lineOf(key), actual: { name: nameOf(key) }, rating: null, chips: [] }); return items.get(key); };
       for (const [k, v] of Object.entries(snap.ratings)) if (k.startsWith("i:") && v != null) get(k.slice(2)).rating = v;
-      for (const [k, v] of Object.entries(snap.ist)) get(k).actual.ist = v;
-      for (const [k, v] of Object.entries(snap.kg)) get(k).actual.kg = v.trim() ? Number(v.replace(",", ".")) : null;
+      // Satzgruppen: k oder k@1, k@2 … → actual.sets[]; actual.ist/kg bleiben die erste Gruppe (für ältere Auswertungen)
+      const setOf = (k) => { const [b, g] = k.split("@"); const it = get(b); it.actual.sets = it.actual.sets || []; const gi = +(g || 0); return (it.actual.sets[gi] = it.actual.sets[gi] || {}); };
+      for (const [k, v] of Object.entries(snap.ist)) { setOf(k).ist = v; if (!k.includes("@")) get(k).actual.ist = v; }
+      for (const [k, v] of Object.entries(snap.kg)) { const n = v.trim() ? Number(v.replace(",", ".")) : null; setOf(k).kg = n; if (!k.includes("@")) get(k).actual.kg = n; }
+      for (const it of items.values()) if (it.actual.sets && it.actual.sets.length < 2) delete it.actual.sets;
       for (const [k, v] of Object.entries(snap.done)) get(k).actual.done = v;
       for (const [k, v] of Object.entries(snap.throws)) { const it = get(k); it.actual.wuerfe = v.filter((r) => r.form || r.n).map((r) => ({ ...r, count: throwCount(r.n) })); /* "3x10" → count 30 */ it.chips = snap.chips["t:" + k] || []; }
       // Übersprungene Blöcke: Einzelangaben verwerfen, nur Vermerk mit Grund speichern
@@ -1082,7 +1089,8 @@ async function diaryPane(me) {
       return `<div class="blk"><h3>${esc(b.block)}${setI?.rating != null ? dot(setI.rating, rsc) : ""}${doneI?.done ? '<span class="pill ok">✓ erledigt</span>' : ""}</h3>${b.items.map((x) => {
         const i = di.get(`${x.lineId}|${x.name}`); const a = i?.actual || {};
         if (a.skip) return `<div class="item"><div class="ihead"><span class="iname" style="text-decoration:line-through;opacity:.7">${esc(x.name)}</span><span class="pill bad">✕ nicht gemacht</span></div>${a.note ? `<div class="idetail">„${esc(a.note)}“</div>` : ""}</div>`;
-        const ist = [a.ist && istOf(a.ist) !== istOf(x.dose) ? `Ist ${a.ist}` : "", a.kg != null ? `${String(a.kg).replace(".", ",")} kg` : "", a.done === true ? "✓" : a.done === false ? "nicht erledigt" : "",
+        const ist = [a.sets?.length > 1 ? "Ist " + a.sets.map((g) => `${g.ist || "–"}${g.kg != null ? " · " + String(g.kg).replace(".", ",") + " kg" : ""}`).join(" + ") : "",
+          !(a.sets?.length > 1) && a.ist && istOf(a.ist) !== istOf(x.dose) ? `Ist ${a.ist}` : "", !(a.sets?.length > 1) && a.kg != null ? `${String(a.kg).replace(".", ",")} kg` : "", a.done === true ? "✓" : a.done === false ? "nicht erledigt" : "",
           (a.wuerfe || []).map((w) => { const c = w.count ?? throwCount(w.n); return `${w.form || "Würfe"}${w.geraet ? " (" + w.geraet + ")" : ""}: ${w.n}${c != null && String(c) !== String(w.n).trim() ? " = " + c : ""}`; }).join(" · "), (i?.chips || []).join(", ")].filter(Boolean).join(" · ");
         return `<div class="item"><div class="ihead"><span class="iname">${x.replaced ? `<span class="tag">statt ${esc(x.replaced)}</span>` : ""}${esc(x.name)}</span><span class="idose">${doseHTML(x.dose)}</span></div>${ist || i?.rating != null ? `<div class="idetail">${i?.rating != null ? dot(i.rating, rsc) + " " : ""}${esc(ist)}</div>` : ""}</div>`;
       }).join("")}</div>`;
