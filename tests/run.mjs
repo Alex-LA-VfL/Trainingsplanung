@@ -14,7 +14,7 @@ const fail = (msg) => { console.log("✗ " + msg); failed++; };
 // 1 · Module laden
 const tmp = fs.mkdtempSync(path.join(fs.realpathSync(process.env.RUNNER_TEMP || "/tmp"), "tp-"));
 fs.mkdirSync(path.join(tmp, "app")); fs.mkdirSync(path.join(tmp, "src"));
-for (const f of ["src/planungssprache.js", "src/excel.js", "app/config.js"]) fs.copyFileSync(path.join(root, f), path.join(tmp, f));
+for (const f of ["src/planungssprache.js", "src/excel.js", "src/saison.js", "app/config.js"]) fs.copyFileSync(path.join(root, f), path.join(tmp, f));
 fs.writeFileSync(path.join(tmp, "app/app.js"), fs.readFileSync(path.join(root, "app/app.js"), "utf8")
   .replace(/https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@[^"]+/, "./sbstub.js"));
 fs.writeFileSync(path.join(tmp, "app/sbstub.js"), `

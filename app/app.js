@@ -2,6 +2,7 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 import { makeCatalog, parseDay, planFor, applyProfile, HAUPTBLOECKE, mergeCatalog, throwCount } from "../src/planungssprache.js";
 import { readWorkbook, isoDay, TAGE } from "../src/excel.js";
+import { DEFAULT_ARTEN, classify, parseTermin, mergeRuns } from "../src/saison.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $app = document.getElementById("app");
@@ -132,8 +133,15 @@ async function athleteView(me) {
   const cls = (id) => (done.has(id) ? (done.get(id) ? "done" : "part") : "");
   if (!units.length) return ($app.innerHTML = `<div class="card"><h2>Noch kein Training freigegeben</h2><p class="muted">Sobald dein Trainer den nächsten Tag freigibt, erscheint er hier.</p></div>`);
   let cur = units.find((u) => u.date === today) || units.find((u) => u.date <= today) || units[units.length - 1];
+  let mode = "Training";
+  const seg = () => `<div class="seg" role="tablist">${["Training", "Saison"].map((m) => `<button role="tab" aria-selected="${m === mode}" data-mode="${m}">${m}</button>`).join("")}</div>`;
+  const wireSeg = () => $app.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => { mode = b.dataset.mode; draw(); }));
   const draw = async () => {
-    $app.innerHTML = `<div class="days" role="group" aria-label="Trainingstag">${units.slice().reverse().map((u) => `<button data-id="${u.id}" aria-pressed="${u.id === cur.id}" class="${u.free ? "free" : cls(u.id)}${u.date === today ? " today" : ""}">${dShort(u.date)}${u.slot === 2 ? " E2" : ""}<small>${u.free ? (u.date === today ? "heute frei" : "frei") : u.date === today ? "heute" : u.date > today ? "Vorschau" : "KW " + (u.kw ?? "")}</small></button>`).join("")}</div><div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost small-btn" id="totoday">← zurück zu heute</button><button type="button" class="btn ghost small-btn" id="mymax">Meine Maximalwerte</button></div><div id="maxbox" hidden></div><div id="day"></div>`;
+    if (mode === "Saison") {
+      $app.innerHTML = `${seg()}<div id="szhost"></div>`; wireSeg();
+      return saisonView(document.getElementById("szhost"), me, { toTraining: (u) => { const t = units.find((x) => x.id === u.id) || units.find((x) => x.date === u.date); if (t) cur = t; mode = "Training"; draw(); window.scrollTo(0, 0); } });
+    }
+    $app.innerHTML = `${seg()}<div class="days" role="group" aria-label="Trainingstag">${units.slice().reverse().map((u) => `<button data-id="${u.id}" aria-pressed="${u.id === cur.id}" class="${u.free ? "free" : cls(u.id)}${u.date === today ? " today" : ""}">${dShort(u.date)}${u.slot === 2 ? " E2" : ""}<small>${u.free ? (u.date === today ? "heute frei" : "frei") : u.date === today ? "heute" : u.date > today ? "Vorschau" : "KW " + (u.kw ?? "")}</small></button>`).join("")}</div><div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost small-btn" id="totoday">← zurück zu heute</button><button type="button" class="btn ghost small-btn" id="mymax">Meine Maximalwerte</button></div><div id="maxbox" hidden></div><div id="day"></div>`;
     // Leiste so scrollen, dass der gewählte Tag sichtbar bleibt (nicht immer zurück auf heute)
     const bar = $app.querySelector(".days"), sel = bar.querySelector('[aria-pressed="true"]');
     bar.scrollLeft = sel ? sel.offsetLeft - bar.offsetLeft - (bar.clientWidth - sel.offsetWidth) / 2 : bar.scrollWidth;
@@ -142,6 +150,7 @@ async function athleteView(me) {
     if (tu && tu.id !== cur.id) $th.onclick = () => { cur = tu; draw(); }; else $th?.remove?.();
     $app.querySelectorAll(".days button").forEach((b) => (b.onclick = () => { cur = units.find((u) => u.id === +b.dataset.id); draw(); }));
     document.getElementById("mymax").onclick = () => myMax(me);
+    wireSeg();
     if (cur.free) return freeDay(me, cur);
     await dayForm(me, cur, (rated) => {
       done.set(cur.id, rated);
@@ -445,13 +454,13 @@ async function backupReminder() {
 const canWrite = (me) => me.role === "planer" || (me.role === "cotrainer" && !!me.may_write);
 
 async function trainerView(me) {
-  const tabs = me.role === "planer" ? ["Rückmeldungen", "Tagebuch", "Plan", "Maximalkraft", "Plan hochladen", "Freigabe", "Personen", "Sicherung"] : ["Rückmeldungen", "Tagebuch", "Plan", "Maximalkraft"];
+  const tabs = me.role === "planer" ? ["Rückmeldungen", "Tagebuch", "Plan", "Saison", "Maximalkraft", "Plan hochladen", "Freigabe", "Personen", "Sicherung"] : ["Rückmeldungen", "Tagebuch", "Plan", "Saison", "Maximalkraft"];
   let cur = tabs[0];
   let reminder = me.role === "planer" ? await backupReminder() : "";
   const draw = () => {
     $app.innerHTML = `${reminder}<div class="tabs" role="tablist">${tabs.map((t) => `<button role="tab" aria-selected="${t === cur}">${t}</button>`).join("")}</div><div id="pane"></div>`;
     $app.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => { cur = b.textContent; draw(); }));
-    ({ "Rückmeldungen": feedbackPane, "Tagebuch": diaryPane, "Plan": planPane, "Maximalkraft": strengthPane, "Plan hochladen": uploadPane, "Freigabe": releasePane, "Personen": peoplePane, "Sicherung": backupPane })[cur](me);
+    ({ "Rückmeldungen": feedbackPane, "Tagebuch": diaryPane, "Plan": planPane, "Saison": (m) => saisonView(document.getElementById("pane"), m, { trainer: true }), "Maximalkraft": strengthPane, "Plan hochladen": uploadPane, "Freigabe": releasePane, "Personen": peoplePane, "Sicherung": backupPane })[cur](me);
   };
   draw();
 }
@@ -601,13 +610,26 @@ async function uploadPane(me) {
       // Kalender (Ferien, Feiertage, Termine) ab heute ersetzen, Vergangenes bleibt
       const calFrom = from > today ? from : today;
       await sb.from("calendar_entries").delete().gte("date_from", calFrom).lte("date_from", to);
-      const calRows = [];
+      // Termine zerlegen (Name, Ort, [Starterinnen], Link), nach Terminarten einordnen, gleiche Folgetage zusammenfassen
+      const arten = data.arten || DEFAULT_ARTEN, kal = [], ter = [];
       for (const { d } of days) {
         const day = isoDay(d.date);
         if (day < calFrom) continue;
-        if (d.kalender) calRows.push({ date_from: day, date_to: day, kind: /ferien/i.test(d.kalender) ? "Schulferien" : "Feiertag", title: d.kalender });
-        if (d.termine) calRows.push({ date_from: day, date_to: day, kind: /^frei$/i.test(d.termine.trim()) ? "frei" : /wettkampf|meisterschaft|sportfest|werfertag/i.test(d.termine) ? "Wettkampf" : /trainingslager|\bTL\b/i.test(d.termine) ? "Trainingslager" : "Termin", title: d.termine });
+        if (d.kalender) kal.push({ key: d.kalender, date: day, ferien: /ferien/i.test(d.kalender) });
+        if (d.termine) ter.push({ key: d.termine.trim(), date: day });
       }
+      const calRows = [
+        ...mergeRuns(kal.filter((k) => k.ferien), 3).map((r) => ({ date_from: r.from, date_to: r.to, kind: "Schulferien", title: r.key })),
+        ...kal.filter((k) => !k.ferien).map((r) => ({ date_from: r.date, date_to: r.date, kind: "Feiertag", title: r.key })),
+        ...mergeRuns(ter, 1).map((r) => { const p = parseTermin(r.key), a = classify(p.title, arten);
+          return { date_from: r.from, date_to: r.to, kind: a.art, title: a.art === "frei" ? (p.title.replace(/^\s*frei\b[\s:–—-]*/i, "") || "trainingsfrei") : p.title, place: p.place, url: p.url, starters: p.starters, icon: a.icon || null, level: a.level || null, visible: a.visible !== false }; }),
+      ];
+      // Saisonwochen: Phase, Hinweis und geplante Wochentage für alle sichtbar (ohne Inhalte)
+      const sw = new Map();
+      for (const { w, d, items } of days) { const mon = isoDay(new Date(d.date.getTime() - ((d.date.getDay() + 6) % 7) * 864e5));
+        const e = sw.get(mon) || sw.set(mon, { monday: mon, kw: w.kw ?? null, phase: w.phase || null, hint: w.hint || null, planned: [] }).get(mon);
+        if (items.length) e.planned.push(((d.date.getDay() + 6) % 7) + 1); }
+      if (sw.size) { const { error } = await sb.from("season_weeks").upsert([...sw.values()], { onConflict: "monday" }); if (error) return ($g.textContent = "Saisonwochen: " + error.message); }
       if (calRows.length) { const { error } = await sb.from("calendar_entries").insert(calRows); if (error) return ($g.textContent = "Kalender: " + error.message); }
       const { data: exist } = await sb.from("units").select("id,date,slot").gte("date", from).lte("date", to);
       const ids = (exist || []).map((u) => u.id);
@@ -669,6 +691,118 @@ async function uploadPane(me) {
       } toast("Plan übernommen");
     };
   };
+}
+
+// ───────────── Saison (Kalender) für Athletinnen und Trainer ─────────────
+const PHASEN = { AT: { n: "Allgemeines Training", l: 7 }, MK: { n: "Maximalkraft", l: 6 }, SK: { n: "Schnellkraft", l: 5 }, WA: { n: "Wettkampfannäherung", l: 4 }, UWV: { n: "Unmittelbare Wettkampfvorbereitung", l: 3 }, WK: { n: "Wettkampfphase", l: 2 }, "ÜP": { n: "Übergangsperiode", l: 1 } };
+const phColor = (p) => (p ? `var(--p-${p === "ÜP" ? "UEP" : p})` : "var(--p-none)");
+const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const SVG = {
+  Medaille: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3l4 6 4-6"/><circle cx="12" cy="15" r="5"/><path d="M12 13v4"/></svg>',
+  Zelt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 20l9-15 9 15z"/><path d="M12 20v-6l-3 6"/></svg>',
+  Hantel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9v6M7 7v10M17 7v10M20 9v6M7 12h10"/></svg>',
+  Stern: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>',
+  Mond: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 15A8 8 0 1 1 9 4a7 7 0 0 0 11 11z"/></svg>',
+};
+const darkMode = () => matchMedia("(prefers-color-scheme: dark)").matches;
+function evIcon(e) {
+  const i = e.icon || classify(e.title).icon;
+  if (i === "DLV") return '<span class="ic"><img src="icons/dlv.png" alt="DLV"></span>';
+  if (i === "WLV") return '<span class="ic"><img src="icons/wlv.png" alt="WLV"></span>';
+  if (i === "VfL") return `<span class="ic"><img src="icons/${darkMode() ? "vfl-hell" : "vfl"}.png" alt="VfL"></span>`;
+  if (i === "BW-Flagge") return '<span class="ic flagic"><span class="flag"></span></span>';
+  const col = e.kind === "Wettkampf" ? "var(--mark)" : e.kind === "frei" ? "var(--muted)" : "var(--accent)";
+  return `<span class="ic" style="color:${col}">${SVG[i] || SVG.Medaille}</span>`;
+}
+
+async function saisonView($host, me, { trainer = false, toTraining = null } = {}) {
+  $host.innerHTML = `<p class="muted">Lädt …</p>`;
+  const today = isoDay(new Date());
+  const [{ data: weeks }, { data: cal }] = await Promise.all([
+    sb.from("season_weeks").select("*").order("monday"),
+    sb.from("calendar_entries").select("*").order("date_from"),
+  ]);
+  const W = (weeks || []).map((w) => ({ ...w, days: Array.from({ length: 7 }, (_, j) => isoDay(new Date(new Date(w.monday + "T12:00:00").getTime() + j * 864e5))) }));
+  if (!W.length) return ($host.innerHTML = `<div class="card"><p class="muted">Die Saison erscheint nach dem nächsten Plan-Upload.</p></div>`);
+  // eigene Doku und sichtbare Einheiten (nur Athletin)
+  let doneDates = new Set(), unitByDate = new Map();
+  if (!trainer) {
+    const [{ data: en }, { data: us }] = await Promise.all([
+      sb.from("diary_entries").select("day_rating,absence,units!inner(date)").eq("athlete_id", me.id),
+      sb.from("units").select("id,date,slot,free").order("date"),
+    ]);
+    for (const e of en || []) if (!e.absence && e.units?.date) doneDates.add(e.units.date);
+    for (const u of us || []) if (!unitByDate.has(u.date)) unitByDate.set(u.date, u);
+  }
+  // Termine aufbereiten (ältere Einträge ohne Symbol werden nachträglich eingeordnet), gleiche Folgetage zusammenfassen
+  const raw = (cal || []).map((c) => { const a = c.icon ? null : classify(c.title); return { ...c, icon: c.icon || a?.icon, level: c.level || a?.level, kind: c.kind === "Termin" && a ? a.art : c.kind }; });
+  const ferien = mergeRuns(raw.filter((c) => c.kind === "Schulferien").flatMap((c) => { const o = []; for (let d = new Date(c.date_from + "T12:00:00"); isoDay(d) <= c.date_to; d = new Date(d.getTime() + 864e5)) o.push({ key: c.title, date: isoDay(d) }); return o; }), 3);
+  const feiertag = new Map(raw.filter((c) => c.kind === "Feiertag").map((c) => [c.date_from, c.title]));
+  const evs = mergeRuns(raw.filter((c) => !["Schulferien", "Feiertag"].includes(c.kind)).flatMap((c) => { const o = []; for (let d = new Date(c.date_from + "T12:00:00"); isoDay(d) <= c.date_to; d = new Date(d.getTime() + 864e5)) o.push({ key: c.title + "|" + c.kind, date: isoDay(d), c }); return o; }), 1)
+    .map((r) => ({ ...r.c, from: r.from, to: r.to }));
+  const inFerien = (iso) => ferien.find((f) => f.from <= iso && f.to >= iso);
+  const evOn = (iso) => evs.filter((e) => e.from <= iso && e.to >= iso);
+  const mine = (e) => !trainer && e.starters?.some((n) => n.toLowerCase() === String(me.name).split(" ")[0].toLowerCase());
+  const span = (e) => (e.from === e.to ? dShort(e.from) : `${dShort(e.from)}–${dShort(e.to)}`);
+  // reguläre Trainingstage: die der Athletin, sonst alle Wochentage, an denen laut Excel je geplant wurde
+  const allPlanned = new Set(W.flatMap((w) => w.planned || []));
+  const tdays = (!trainer && me.training_days?.length) ? new Set(me.training_days) : allPlanned;
+  const curW = Math.max(0, W.findIndex((w) => w.days.includes(today)));
+  const nextWk = evs.find((e) => e.kind === "Wettkampf" && e.from > today);
+  const weeksTo = nextWk ? Math.round((new Date(nextWk.from) - new Date(today)) / 864e5 / 7) : 0;
+  const used = [...new Set(W.map((w) => w.phase).filter((p) => PHASEN[p]))].sort((a, b) => PHASEN[b].l - PHASEN[a].l);
+  const bow = (cls = "") => `<div class="bow ${cls}" style="--n:${W.length}">${W.map((w, i) => `<i title="KW ${w.kw ?? ""}${w.phase ? " · " + esc(w.phase) : ""}" style="--c:${phColor(w.phase)}" class="${i === curW ? "now" : i < curW ? "past" : ""}"></i>`).join("")}</div>`;
+  const monthsLab = () => { const L = []; let last = -1; W.forEach((w, i) => { const m = new Date(w.monday + "T12:00:00").getMonth(); if (m !== last && m % 2 === 0) { L.push(`<span style="left:${(i / W.length) * 100}%">${MONATE[m].slice(0, 3)}</span>`); } last = m; }); return `<div class="bowlab">${L.join("")}</div>`; };
+  const nxPh = W.slice(curW).find((w) => w.phase && w.phase !== W[curW].phase);
+  let h = `<div class="card sz-head"><div class="row" style="justify-content:space-between"><h2>Saison</h2><span class="small muted">KW ${W[0].kw ?? ""} – KW ${W[W.length - 1].kw ?? ""}</span></div>
+    ${bow()}${monthsLab()}
+    <div class="legend">${used.map((p) => `<span class="lg"><b style="--c:${phColor(p)}"></b>${esc(p)} <span class="load" title="Anstrengung">${[1, 2, 3, 4, 5, 6, 7].map((i) => `<span class="${i <= PHASEN[p].l ? "on" : ""}"></span>`).join("")}</span></span>`).join("")}</div>
+    <p class="small" style="margin:10px 0 0">Jetzt: <b>${esc(PHASEN[W[curW].phase]?.n || W[curW].phase || "–")}</b>${nxPh ? ` · ab KW ${nxPh.kw}: ${esc(PHASEN[nxPh.phase]?.n || nxPh.phase)}` : ""}</p></div>
+    ${nextWk ? `<div class="card sz-next">${evIcon(nextWk)}<div><b>${esc(nextWk.title)}</b>${nextWk.place ? ` <span class="muted">· ${esc(nextWk.place)}</span>` : ""}<div class="small muted">${span(nextWk)} · in ${weeksTo} ${weeksTo === 1 ? "Woche" : "Wochen"}${mine(nextWk) ? " · <b>du startest</b>" : ""}</div></div></div>` : ""}`;
+  let lastM = -1;
+  W.forEach((w, i) => {
+    const m0 = new Date(w.monday + "T12:00:00").getMonth();
+    if (m0 !== lastM) { h += `<div class="sz-month">${MONATE[m0]} ${new Date(w.monday + "T12:00:00").getFullYear()}</div>`; lastM = m0; }
+    const first = i === 0 || W[i - 1].phase !== w.phase, planned = (w.planned || []).length > 0;
+    const wev = evs.filter((e) => w.days.includes(e.from) || (i === 0 && e.from < w.days[0] && e.to >= w.days[0]));
+    const wfe = ferien.filter((f) => w.days.includes(f.from));
+    h += `<div class="sz-wk${i === curW ? " cur" : ""}" style="--c:${phColor(w.phase)}" ${i === curW ? 'id="sznow"' : ""}><div class="ps"></div>
+      <div class="kw"><b>KW ${w.kw ?? ""}</b>${w.phase ? (first ? `<span class="ptag" style="--c:${phColor(w.phase)}">${esc(w.phase)}</span>` : `<span class="small muted">${esc(w.phase)}</span>`) : ""}</div>
+      <div><div class="sz-days">${w.days.map((d, j) => {
+        const e = evOn(d).filter((x) => x.kind !== "frei")[0], free = evOn(d).some((x) => x.kind === "frei"), dow = j + 1;
+        const plannedDay = (w.planned || []).includes(dow);
+        const st = plannedDay && !free ? (trainer ? "tr" : doneDates.has(d) ? "done" : "tr") : (tdays.has(dow) && (free || planned)) ? "free" : "none";
+        return `<button class="szd${inFerien(d) ? " fer" : ""}${d === today ? " today" : ""}" data-d="${d}"><span class="wd">${TAGE[j]}</span><span class="n">${new Date(d + "T12:00:00").getDate()}</span>${feiertag.has(d) ? `<span class="hol" title="${esc(feiertag.get(d))}"></span>` : ""}${e ? `<span class="evi${mine(e) ? " mine" : ""}">${evIcon(e)}</span>` : `<span class="dot ${st}"></span>`}</button>`; }).join("")}</div>
+      ${wev.length || wfe.length || w.hint ? `<div class="wkx">${wfe.map((f) => `<span class="chip ferien">${esc(f.key)} · ${dShort(f.from)}–${dShort(f.to)}</span>`).join("")}${wev.map((e) => `<span class="chip ${e.kind === "Wettkampf" ? "cwk" : e.kind === "Trainingslager" ? "ctl" : ""}${mine(e) ? " mine" : ""}${e.visible === false ? " merker" : ""}">${evIcon(e)}${esc(e.title)}${e.from !== e.to ? " · " + span(e) : ""}${e.visible === false ? " · nur Trainer" : ""}</span>`).join("")}${w.hint ? `<span class="hint">${esc(w.hint)}</span>` : ""}</div>` : ""}</div></div>`;
+  });
+  $host.innerHTML = `<div class="sz-stick" id="szstick"></div>${h}`;
+  // mitlaufende Kopfleiste
+  const st = $host.querySelector("#szstick");
+  st.innerHTML = `${bow()}<div class="sl"><span><span class="ptag" style="--c:${phColor(W[curW].phase)}">${esc(W[curW].phase || "–")}</span> ${esc(PHASEN[W[curW].phase]?.n || "")}</span>${nextWk ? `<span class="row" style="gap:5px">${evIcon(nextWk)}<b>${esc(nextWk.title)}</b><span class="muted">· ${weeksTo} Wo.</span></span>` : ""}</div>`;
+  const topH = () => document.querySelector(".top")?.getBoundingClientRect().bottom || 0;
+  st.style.top = topH() + "px";
+  const ref = $host.querySelector(".sz-next") || $host.querySelector(".sz-head");
+  if ("IntersectionObserver" in window) new IntersectionObserver(([e]) => st.classList.toggle("on", !e.isIntersecting && e.boundingClientRect.top < 0 + topH()), { rootMargin: `-${Math.round(topH())}px 0px 0px 0px` }).observe(ref);
+  document.getElementById("sznow")?.scrollIntoView({ block: "start" });
+  // Tag antippen → Blatt
+  $host.querySelectorAll(".szd").forEach((b) => (b.onclick = () => {
+    const d = b.dataset.d, w = W.find((x) => x.days.includes(d)), ev = evOn(d), u = unitByDate.get(d), f = inFerien(d);
+    const plannedDay = (w.planned || []).includes(((new Date(d + "T12:00:00").getDay() + 6) % 7) + 1);
+    const sh = document.createElement("div"); sh.className = "sz-sheet"; sh.setAttribute("role", "dialog");
+    sh.innerHTML = `<div class="grip"></div><div class="row" style="justify-content:space-between"><h3>${dShort(d)} ${d.slice(0, 4)}</h3>${w.phase ? `<span class="ptag" style="--c:${phColor(w.phase)}">${esc(w.phase)} · ${esc(PHASEN[w.phase]?.n || "")}</span>` : ""}</div>
+      <div style="display:grid;gap:10px;margin-top:12px">${f ? `<span class="chip ferien">${esc(f.key)}</span>` : ""}${feiertag.has(d) ? `<span class="chip">${esc(feiertag.get(d))}</span>` : ""}
+      ${ev.map((e) => `<div class="row" style="align-items:flex-start;flex-wrap:nowrap">${evIcon(e)}<div><b>${esc(e.title)}</b>${e.place ? `<div class="small">${esc(e.place)}</div>` : ""}<div class="small muted">${esc(e.level || e.kind)}${e.from !== e.to ? " · " + span(e) : ""}${e.visible === false ? " · nur für Trainer" : ""}</div>
+        ${e.starters?.length ? `<div class="small">${mine(e) ? "<b>Du startest</b> · " : ""}Starterinnen: ${esc(e.starters.join(", "))}</div>` : ""}
+        ${e.url ? `<a class="btn ghost small-btn" style="display:inline-block;margin-top:6px" href="${esc(e.url)}" target="_blank" rel="noopener">Ausschreibung & Zeitplan ↗</a>` : ""}</div></div>`).join("")}
+      ${!f && !feiertag.has(d) && !ev.length ? `<p class="small muted" style="margin:0">${plannedDay ? "Trainingstag" : "Kein Training geplant"}</p>` : ""}</div>
+      ${!trainer && u && !u.free ? `<button class="btn" id="szgo" style="width:100%;margin-top:14px">Zum Training dieses Tages →</button>` : !trainer && plannedDay && d >= today ? `<p class="small muted" style="margin-top:12px">Der Trainingsplan erscheint, sobald dein Trainer den Tag freigibt.</p>` : ""}
+      <button class="btn ghost" id="szcl" style="width:100%;margin-top:10px">Schließen</button>`;
+    const scrim = document.createElement("div"); scrim.className = "sz-scrim";
+    document.body.append(scrim, sh); requestAnimationFrame(() => { sh.classList.add("open"); scrim.classList.add("open"); });
+    const close = () => { sh.remove(); scrim.remove(); };
+    scrim.onclick = close; sh.querySelector("#szcl").onclick = close;
+    const go = sh.querySelector("#szgo"); if (go) go.onclick = () => { close(); toTraining?.(u); };
+  }));
 }
 
 // Planansicht für Trainer: Woche für Woche, als Gruppe oder genau so, wie eine Athletin sie sieht (nur lesen)

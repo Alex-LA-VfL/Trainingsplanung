@@ -34,7 +34,7 @@ export function readWorkbook(XLSX, wb) {
   let athletes = [];
   const as = wb.Sheets["Athletinnen"];
   if (as) athletes = XLSX.utils.sheet_to_json(as, { header: 1 }).slice(1).map((r) => r && r[0]).filter(Boolean).map(String);
-  return { athletes, weeks, sheetName, catalog: readCatalogSheet(XLSX, wb) };
+  return { athletes, weeks, sheetName, catalog: readCatalogSheet(XLSX, wb), arten: readArtenSheet(XLSX, wb) };
 }
 
 /** Blatt „Übungskatalog“ (falls vorhanden) → [{name, block, count, rm, status, aliases, row}]
@@ -61,3 +61,21 @@ export function readCatalogSheet(XLSX, wb) {
 
 /** Datum als YYYY-MM-DD in Ortszeit */
 export const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Blatt „Terminarten“ (falls vorhanden): Art | Stichworte | Symbol | Für Athletinnen sichtbar | Bezeichnung */
+export function readArtenSheet(XLSX, wb) {
+  const sn = wb.SheetNames.find((n) => /^terminarten/i.test(n.trim()));
+  if (!sn) return null;
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: null });
+  const hi = rows.findIndex((r) => r && r.some((v) => String(v ?? "").trim() === "Art"));
+  if (hi < 0) return null;
+  const H = rows[hi].map((v) => String(v ?? "").trim()); const ci = (re) => H.findIndex((h) => re.test(h));
+  const cA = ci(/^Art$/), cW = ci(/^Stichw/), cI = ci(/^Symbol/), cV = ci(/sichtbar/i), cL = ci(/^Bezeichnung/);
+  const out = [];
+  for (let i = hi + 1; i < rows.length; i++) {
+    const r = rows[i] || []; const art = String(r[cA] ?? "").trim(); if (!art) continue;
+    out.push({ art, words: String(r[cW] ?? "").split(/\s*;\s*/).map((x) => x.trim()).filter(Boolean), icon: cI >= 0 ? String(r[cI] ?? "").trim() : "",
+      visible: cV < 0 || !/^(nein|n|0|false)$/i.test(String(r[cV] ?? "").trim()), level: cL >= 0 && r[cL] ? String(r[cL]).trim() : null });
+  }
+  return out.length ? out : null;
+}
