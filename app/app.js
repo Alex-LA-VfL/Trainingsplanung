@@ -160,6 +160,9 @@ async function athleteView(me) {
   draw();
 }
 
+// Mehrere Satzgruppen untereinander: „2×10 (70 %) · 70 kg + 2×5 (80 %) · 80 kg“ → zwei Zeilen
+const doseHTML = (d) => `<span class="dlw">${String(d || "").split(" + ").map((x) => `<span class="dl">${esc(x)}</span>`).join("")}</span>`;
+
 // Ist-Vorbelegung aus der Dosierung ohne Prozentangabe: "4×10 (75 %) · 65 kg" → "4×10"
 const istOf = (dose) => String(dose || "").split(" · ")[0].replace(/\s*\(\d+(?:,\d+)? %\)/g, "");
 
@@ -263,7 +266,7 @@ async function dayForm(me, unit, onSaved) {
       const key = `${e.lineId}|${e.name}|`;
       const old = prev.get(key);
       const sk1 = old?.actual?.skip;
-      html += `<div class="item${sk1 ? " iskipped" : ""}" data-ikey="${esc(key)}"><div class="ihead"><span class="iname">${e.replaced ? `<span class="tag">statt ${esc(e.replaced)}</span>` : ""}${esc(e.name)}</span><span class="idose">${esc(e.dose)}<button type="button" class="iskip" aria-pressed="${!!sk1}" title="Übung nicht gemacht" aria-label="${esc(e.name)} nicht gemacht">✕</button></span></div>
+      html += `<div class="item${sk1 ? " iskipped" : ""}" data-ikey="${esc(key)}"><div class="ihead"><span class="iname">${e.replaced ? `<span class="tag">statt ${esc(e.replaced)}</span>` : ""}${esc(e.name)}</span><span class="idose">${doseHTML(e.dose)}<button type="button" class="iskip" aria-pressed="${!!sk1}" title="Übung nicht gemacht" aria-label="${esc(e.name)} nicht gemacht">✕</button></span></div>
         <div class="iskipbox"><span class="small">nicht gemacht</span><input data-iskipnote="${esc(key)}" placeholder="Warum? (Kommentar)" value="${esc(sk1 ? old?.actual?.note || "" : "")}"></div>`;
       if (e.detail || e.note) html += `<div class="idetail">${esc([e.detail, e.note].filter(Boolean).join(" · "))}</div>`;
       if (e.pauses) html += `<div class="idetail pause">Pause: ${esc(e.pauses)}</div>`;
@@ -853,7 +856,7 @@ async function planPane() {
     else {
       const pr = applyProfile(ls, prof, A.sex), adj = applyDeviations(pr.items, rm, devs.filter((d) => d.unit_id === u.id)), plan = planFor(A.name, adj.items, adj.rm);
       body = (adj.notes.length ? `<p class="small"><span class="pill warn">angepasst</span> ${esc(adj.notes.join(" · "))}</p>` : "") +
-        blockList(plan, (e) => `<div class="pv-item"><span>${e.replaced ? `<span class="tag">statt ${esc(e.replaced)}</span>` : ""}${esc(e.name)}</span><span class="pv-dose">${esc(e.dose || "")}</span></div>${e.pauses ? `<div class="small muted">Pause: ${esc(e.pauses)}</div>` : ""}`) || `<p class="small muted">für ${esc(A.name)} nichts geplant</p>`;
+        blockList(plan, (e) => `<div class="pv-item"><span>${e.replaced ? `<span class="tag">statt ${esc(e.replaced)}</span>` : ""}${esc(e.name)}</span><span class="pv-dose">${doseHTML(e.dose)}</span></div>${e.pauses ? `<div class="small muted">Pause: ${esc(e.pauses)}</div>` : ""}`) || `<p class="small muted">für ${esc(A.name)} nichts geplant</p>`;
       const en = (entries || []).find((x) => x.unit_id === u.id && x.athlete_id === A.id);
       if (en) badges.push(en.absence ? `<span class="pill ${HEALTH.has(en.absence) ? "bad" : ""}">${esc(en.absence)}</span>` : en.day_rating != null ? dot(en.day_rating, en.scale ?? 5) : '<span class="pill">angefangen</span>');
     }
@@ -1081,7 +1084,7 @@ async function diaryPane(me) {
         if (a.skip) return `<div class="item"><div class="ihead"><span class="iname" style="text-decoration:line-through;opacity:.7">${esc(x.name)}</span><span class="pill bad">✕ nicht gemacht</span></div>${a.note ? `<div class="idetail">„${esc(a.note)}“</div>` : ""}</div>`;
         const ist = [a.ist && istOf(a.ist) !== istOf(x.dose) ? `Ist ${a.ist}` : "", a.kg != null ? `${String(a.kg).replace(".", ",")} kg` : "", a.done === true ? "✓" : a.done === false ? "nicht erledigt" : "",
           (a.wuerfe || []).map((w) => { const c = w.count ?? throwCount(w.n); return `${w.form || "Würfe"}${w.geraet ? " (" + w.geraet + ")" : ""}: ${w.n}${c != null && String(c) !== String(w.n).trim() ? " = " + c : ""}`; }).join(" · "), (i?.chips || []).join(", ")].filter(Boolean).join(" · ");
-        return `<div class="item"><div class="ihead"><span class="iname">${x.replaced ? `<span class="tag">statt ${esc(x.replaced)}</span>` : ""}${esc(x.name)}</span><span class="idose">${esc(x.dose)}</span></div>${ist || i?.rating != null ? `<div class="idetail">${i?.rating != null ? dot(i.rating, rsc) + " " : ""}${esc(ist)}</div>` : ""}</div>`;
+        return `<div class="item"><div class="ihead"><span class="iname">${x.replaced ? `<span class="tag">statt ${esc(x.replaced)}</span>` : ""}${esc(x.name)}</span><span class="idose">${doseHTML(x.dose)}</span></div>${ist || i?.rating != null ? `<div class="idetail">${i?.rating != null ? dot(i.rating, rsc) + " " : ""}${esc(ist)}</div>` : ""}</div>`;
       }).join("")}</div>`;
     }).join("");
     return `<div class="card">${head}${adj.notes.length ? `<p class="small"><span class="pill warn">angepasst</span> ${esc(adj.notes.join(" · "))}</p>` : ""}${meta}${e?.absence ? "" : body}</div>`;
